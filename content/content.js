@@ -194,7 +194,7 @@
     // === BOOT ===
     // load saved settings first, then start the engine.
     // engine init is async (fetches WASM, creates blob worker).
-    chrome.storage.local.get(['arrowColor', 'elo', 'arrowMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled', 'arrowStyle'], (r) => {
+    chrome.storage.local.get(['arrowColor', 'elo', 'arrowMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled', 'arrowStyle', 'maiaMode'], (r) => {
         if (r.arrowColor) T.arrowColor = r.arrowColor;
         if (r.arrowMode) T.arrowMode = r.arrowMode;
         if (r.elo) T.currentElo = r.elo;
@@ -202,6 +202,7 @@
         if (r.multiPvEnabled !== undefined) T.multiPvEnabled = !!r.multiPvEnabled;
         if (r.arrowStyle && ['classic', 'center', 'spear', 'rail'].includes(r.arrowStyle)) T.arrowStyle = r.arrowStyle;
         if (r.playStyle && Eng.PLAY_STYLES && Eng.PLAY_STYLES[r.playStyle]) T.playStyle = r.playStyle;
+        if (r.maiaMode !== undefined) T.maiaMode = !!r.maiaMode;
         Eng.initEngine();
     });
 

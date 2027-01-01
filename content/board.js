@@ -594,7 +594,8 @@
         return { x, y, w, h };
     }
 
-    // analysis-like pages (lichess /analysis, studies, broadcasts;
+    // analysis-like pages (lichess /analysis + /training puzzles,
+    // studies, broadcasts;
     // chess.com analysis/editor): there is no "my turn" there — the
     // side to move in the FEN is always the side to analyze, even
     // when the board is flipped to the other color. content.js uses
@@ -605,9 +606,9 @@
             const host = location.hostname || '';
             const p = location.pathname || '';
             if (/(^|\.)lichess1?\.org$/.test(host)) {
-                return /^\/(analysis|study|broadcast|editor|practice|tv)(\/|$)/.test(p);
+                return /^\/(analysis|study|broadcast|editor|practice|tv|training|puzzle)([-/_]|$)/.test(p);
             }
-            return /\/(analysis|editor)(\/|$)/.test(p);
+            return /\/(analysis|editor|puzzles?)(\/|$)/.test(p);
         } catch (e) { return false; }
     }
 

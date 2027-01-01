@@ -106,6 +106,36 @@
         updateMoveDisplay();
     }
 
+    // reflect T.maiaMode on the Maia toggle and the engine card
+    function syncMaiaUi(enabled) {
+        const widget = document.getElementById('titan-widget');
+        if (!widget) return;
+        const btn = widget.querySelector('#maia-toggle');
+        if (btn) btn.classList.toggle('active', enabled);
+        const st = widget.querySelector('#maia-toggle-state');
+        if (st) st.textContent = enabled ? 'ON' : 'OFF';
+        const title = widget.querySelector('.engine-local-title');
+        if (title) title.textContent = enabled ? 'MAIA HUMAN' : 'STOCKFISH';
+        const sub = widget.querySelector('.engine-local-sub');
+        if (sub) sub.textContent = enabled ? 'HUMAN-LIKE MOVES' : 'LOCAL · WASM ENGINE';
+        const pill = widget.querySelector('#engine-active-pill');
+        if (pill && pill.textContent !== 'ENGINE OFFLINE') {
+            pill.textContent = enabled ? 'MAIA ACTIVE' : 'STOCKFISH ACTIVE';
+        }
+    }
+
+    // single entry point for the Maia human-moves mode: shallow
+    // search + human-prior re-ranking (see engine.js humanPrior)
+    function setMaiaEnabled(enabled) {
+        T.maiaMode = enabled;
+        chrome.storage.local.set({ maiaMode: enabled });
+        syncMaiaUi(enabled);
+        T.candidates = [];
+        T.currentFen = ''; // force re-analysis in the new mode
+        updateMoveDisplay();
+        showStatusNotification(enabled ? 'MAIA: HUMAN MOVES ON' : 'MAIA: OFF');
+    }
+
     // single entry point for toggling the eval bar: state, storage,
     // board bar, widget bar, and info tab all follow from here.
     function setEvalEnabled(enabled) {
@@ -272,6 +302,11 @@
                 h('div', { cls: 'elo-advanced' }, [
                     h('button', { cls: 'advanced-btn', id: 'advanced-btn', text: 'ADVANCED' })
                 ])
+            ]),
+            h('button', { cls: 'maia-toggle', id: 'maia-toggle', attrs: { type: 'button', title: 'Suggest the natural human move (shallow search + human priors) instead of the alien engine best' } }, [
+                h('span', { cls: 'maia-toggle-icon', text: '♞' }),
+                h('span', { cls: 'maia-toggle-label', text: 'MAIA · HUMAN MOVES' }),
+                h('span', { cls: 'maia-toggle-state', id: 'maia-toggle-state', text: 'OFF' })
             ]),
             h('div', { cls: 'widget-actions' }, [
                 h('div', { cls: 'action-btn hide', id: 'hide-btn', text: 'HIDE' }),
@@ -637,6 +672,10 @@
             showStatusNotification(this.classList.contains('active') ? 'AUTO: ON' : 'AUTO: OFF');
         });
 
+        // Maia human-moves toggle
+        const maiaBtn = widget.querySelector('#maia-toggle');
+        if (maiaBtn) maiaBtn.addEventListener('click', () => setMaiaEnabled(!T.maiaMode));
+
         // mode switching: account / combat / threat
         // these are mutually exclusive — clicking one deactivates the others.
         // combat mode uses COMBAT_CONFIG (higher depth/skill).
@@ -911,7 +950,7 @@
     // runs once after widget creation. if you add a new
     // persisted setting, load it here and apply it to the UI.
     function loadWidgetSettings() {
-        chrome.storage.local.get(['elo', 'arrowMode', 'arrowColor', 'theme', 'engineMode', 'queueMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled', 'arrowStyle'], (result) => {
+        chrome.storage.local.get(['elo', 'arrowMode', 'arrowColor', 'theme', 'engineMode', 'queueMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled', 'arrowStyle', 'maiaMode'], (result) => {
             const widget = document.getElementById('titan-widget');
             if (!widget) return;
 
@@ -976,6 +1015,10 @@
             T.multiPvEnabled = result.multiPvEnabled !== false;
             syncMultiPvUi(T.multiPvEnabled);
 
+            // restore Maia human-moves mode (default: off)
+            T.maiaMode = !!result.maiaMode;
+            syncMaiaUi(T.maiaMode);
+
             // restore eval bar (default: on — it's unlocked for everyone)
             T.evalBarEnabled = result.evalBarEnabled !== false;
             syncEvalUi(T.evalBarEnabled);
@@ -1017,7 +1060,7 @@
         if (headPill) headPill.classList.toggle('offline', !connected);
         const pill = widget.querySelector('#engine-active-pill');
         if (pill) {
-            pill.textContent = connected ? 'STOCKFISH ACTIVE' : 'ENGINE OFFLINE';
+            pill.textContent = connected ? (T.maiaMode ? 'MAIA ACTIVE' : 'STOCKFISH ACTIVE') : 'ENGINE OFFLINE';
             pill.classList.toggle('offline', !connected);
         }
         const statusLine = widget.querySelector('#engine-status-line');
@@ -1167,6 +1210,7 @@
     // public API — other modules call these to update the widget
     window.TitanWidget = {
         createFloatingWidget, updateStatus, showStatusNotification,
-        updateInfoDisplay, updateQueueDisplay, updateEvalDisplay, syncEvalUi, updateMoveDisplay
+        updateInfoDisplay, updateQueueDisplay, updateEvalDisplay, syncEvalUi, updateMoveDisplay,
+        syncMaiaUi, setMaiaEnabled
     };
 })();

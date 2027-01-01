@@ -120,10 +120,10 @@
         // (square = 100 units). marker uses absolute userSpaceOnUse
         // sizing so the head never balloons with stroke width.
         const STYLES = {
-            classic: { inset: 34, glowW: 13, glowO: 0.25, lineW: 8.5, mw: 34, mh: 26, refX: 27, hollow: false },
-            center:  { inset: 6,  glowW: 13, glowO: 0.25, lineW: 8.5, mw: 38, mh: 28, refX: 31, hollow: false },
-            spear:   { inset: 58, glowW: 10, glowO: 0.22, lineW: 7,   mw: 54, mh: 20, refX: 46, hollow: false },
-            rail:    { inset: 34, glowW: 16, glowO: 0.18, lineW: 4.5, mw: 34, mh: 26, refX: 27, hollow: true }
+            classic: { inset: 34, lineW: 8.5, mw: 34, mh: 26, refX: 27, hollow: false },
+            center:  { inset: 6,  lineW: 8.5, mw: 38, mh: 28, refX: 31, hollow: false },
+            spear:   { inset: 58, lineW: 7,   mw: 54, mh: 20, refX: 46, hollow: false },
+            rail:    { inset: 34, lineW: 6,   mw: 34, mh: 26, refX: 27, hollow: true }
         };
         const st = STYLES[T.arrowStyle] || STYLES.classic;
 
@@ -158,17 +158,12 @@
 
         const drawnLen = Math.round(Math.hypot(ex - fx, ey - fy));
 
-        // glow line (wider, semi-transparent)
-        const glow = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-        glow.setAttribute('x1', fx); glow.setAttribute('y1', fy);
-        glow.setAttribute('x2', ex); glow.setAttribute('y2', ey);
-        glow.setAttribute('stroke', color);
-        glow.setAttribute('stroke-width', String(st.glowW));
-        glow.setAttribute('stroke-opacity', String(st.glowO));
-        glow.setAttribute('stroke-linecap', 'round');
-        glow.style.strokeDasharray = drawnLen;
-        glow.style.setProperty('--titan-len', drawnLen);
-        svg.appendChild(glow);
+        // ONE solid, full-strength line in the arrow's own color.
+        // (the old translucent glow underlay blended with the board
+        // squares, so the third arrow especially looked muddy and
+        // "mixed" instead of one clean color.) a same-color drop
+        // shadow gives the lift without diluting the hue.
+        svg.style.filter = `drop-shadow(0 0 4px ${color})`;
 
         // solid line
         const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
@@ -176,7 +171,7 @@
         line.setAttribute('x2', ex); line.setAttribute('y2', ey);
         line.setAttribute('stroke', color);
         line.setAttribute('stroke-width', String(st.lineW));
-        line.setAttribute('stroke-opacity', '0.92');
+        line.setAttribute('stroke-opacity', '1');
         line.setAttribute('stroke-linecap', 'round');
         line.setAttribute('marker-end', `url(#${markerId})`);
         line.style.strokeDasharray = drawnLen;

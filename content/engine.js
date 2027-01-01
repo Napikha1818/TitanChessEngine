@@ -511,9 +511,18 @@
         // use movetime as a cap if configured — stockfish searches
         // up to the depth limit but stops early if time runs out.
         // this gives best-of-both: deep search when fast, time cap when slow.
-        const goCmd = cfg.movetime
-            ? `go depth ${cfg.depth} movetime ${cfg.movetime}`
-            : `go depth ${cfg.depth}`;
+        // Maia mode: shallow, human-depth search — the candidate
+        // re-ranking in buildMoveList() does the humanizing.
+        let goCmd;
+        if (T.maiaMode) {
+            const eloNum = parseInt(T.currentElo, 10) || 1500;
+            const maiaDepth = eloNum >= 2500 ? 11 : eloNum >= 1900 ? 9 : eloNum >= 1400 ? 8 : 7;
+            goCmd = `go depth ${maiaDepth}`;
+        } else if (cfg.movetime) {
+            goCmd = `go depth ${cfg.depth} movetime ${cfg.movetime}`;
+        } else {
+            goCmd = `go depth ${cfg.depth}`;
+        }
         T.stockfishWorker.postMessage(goCmd);
     }
 
@@ -602,13 +611,17 @@
 
     // destination badge for the top move. tiers are earned, not
     // gifted for a big eval alone (the old logic labeled any
-    // mundane move in a winning position "brilliant"):
-    //   !! brilliant — a real sacrifice (>=2 material given up)
-    //      while staying fine, or the only good move (huge gap
-    //      to the runner-up) in a good position
-    //   !  great — smaller sacrifice, big gap, or a mating move
+    // mundane move in a winning position "brilliant", and any
+    // decent move "great"). thresholds are deliberately strict:
+    //   !! brilliant — a big real sacrifice (>=3 material) while
+    //      staying fine, or the ONLY good move (gap >= 5 pawns to
+    //      the runner-up) in a not-yet-crushing position
+    //   !  great — a mating move, a >=2 material sacrifice, or a
+    //      near-only move (gap >= 3.5 pawns) in a live position
     //   ★  best — the engine's move keeping a clear edge
     //   •  neutral — everything else (eval shown as-is)
+    // winning by a landslide downgrades gap-based tiers to best:
+    // when you're +4, almost any move is fine — nothing is earned.
     // heuristic approximation of chess.com classes, not the real thing.
     function buildDestBadge(move) {
         const s = T.evalScore;
@@ -621,10 +634,76 @@
         const sac = sacrificeOfMove(move);
         const gap = evalGapCp();
 
-        if ((sac >= 2 && v >= -20) || (gap >= 250 && v >= 50)) return { icon: '!!', tier: 'brilliant', text };
-        if (isMateFor || (sac >= 1 && v >= -20) || gap >= 150) return { icon: '!', tier: 'great', text };
+        if ((sac >= 3 && v >= -20 && v <= 350) || (gap >= 500 && v >= 50 && v <= 350)) return { icon: '!!', tier: 'brilliant', text };
+        if (isMateFor || (sac >= 2 && v >= -20) || (gap >= 350 && v >= 80 && v <= 350)) return { icon: '!', tier: 'great', text };
         if (v >= 25 || isMateFor) return { icon: '★', tier: 'best', text };
         return { icon: '•', tier: 'neutral', text };
+    }
+
+    // --- Maia-style human moves -------------------------------------
+    // The real Maia neural network predicts the move a human at a
+    // given rating would play. We approximate that natural feel
+    // with what is already here: candidates come from a shallow
+    // Stockfish search (see analyze()), then are re-ranked by
+    // human priors — captures, developing minors, castling and
+    // center pushes feel human; hanging a piece for nothing does
+    // not. The ELO slider doubles as the human's rating: at low
+    // ratings the priors dominate, at high ratings the engine's
+    // own ranking takes over.
+    function humanPrior(move) {
+        if (!T.lastPos || !move || move.length < 4) return 0;
+        const idxOf = sq => (7 - (parseInt(sq[1]) - 1)) * 8 + 'abcdefgh'.indexOf(sq[0]);
+        const fromIdx = idxOf(move.substring(0, 2));
+        const toIdx = idxOf(move.substring(2, 4));
+        const moving = T.lastPos[fromIdx];
+        if (!moving) return 0;
+        const name = moving.toUpperCase();
+        const movedVal = PIECE_VALUES[name] || 0;
+        const moverWhite = moving === name;
+        const captured = T.lastPos[toIdx];
+        let s = 0;
+        if (captured) s += 3 * (PIECE_VALUES[captured.toUpperCase()] || 0);
+        if (move.length > 4) s += 14; // promotion — humans always take it
+        if (name === 'N' || name === 'B') {
+            const backRow = moverWhite ? 7 : 0; // rowFromTop of rank 1 / 8
+            if (((fromIdx / 8) | 0) === backRow) s += 8; // developing a minor piece
+        }
+        if (name === 'K' && Math.abs((toIdx % 8) - (fromIdx % 8)) === 2) s += 11; // castling
+        if (name === 'P') {
+            const toFile = toIdx % 8;
+            if (toFile >= 2 && toFile <= 5) s += 4; // center pawn push
+            const startRow = moverWhite ? 6 : 1;
+            if (((fromIdx / 8) | 0) === startRow && Math.abs(toIdx - fromIdx) === 16) s += 3; // double push
+        }
+        // hanging the moved piece: a cheaper enemy attacker sits on
+        // the destination (same en-prise heuristic as sacrifices)
+        if (movedVal > 0 && movedVal < 100) {
+            const enemy = attackersOf(toIdx, !moverWhite);
+            if (enemy.length) {
+                const cheapest = Math.min(...enemy);
+                if (cheapest < movedVal) s -= Math.min(30, 8 + 5 * (movedVal - cheapest));
+            }
+        }
+        return s;
+    }
+
+    function humanMoveScore(cand) {
+        const elo = parseInt(T.currentElo, 10) || 1500;
+        const t = Math.max(0, Math.min(1, (elo - 1000) / 2000));
+        const engineW = 0.35 + 0.75 * t;
+        const priorW = 1.6 - 0.9 * t;
+        return engineW * candidateShareCp(cand) / 8 + priorW * humanPrior(cand.move);
+    }
+
+    // badge for human-mode arrows: honest eval, no !!/! theatre
+    function maiaBadge() {
+        const s = T.evalScore;
+        if (!s) return null;
+        const v = playerScoreOf(s.kind, s.value);
+        const text = s.kind === 'mate'
+            ? (v > 0 ? 'M' + Math.abs(v) : '-M' + Math.abs(v))
+            : ((v >= 0 ? '+' : '') + (v / 100).toFixed(1));
+        return v >= 0 ? { icon: '★', tier: 'best', text } : { icon: '•', tier: 'neutral', text };
     }
 
     // build the arrow list for a bestmove: top-3 candidates use the
@@ -632,6 +711,32 @@
     // single-move mode keeps the user's chosen arrow color.
     // percentages are softmax shares over their evals (temp 90cp).
     function buildMoveList(bestMove) {
+        if (T.maiaMode) {
+            const palette = ['#29b6f6', '#f7b500', '#e03131'];
+            let entries = [];
+            if (T.multiPvEnabled && T.candidates.length) {
+                entries = T.candidates
+                    .filter(c => c && c.move)
+                    .map(c => ({ move: c.move.substring(0, 4), score: humanMoveScore(c) }))
+                    .sort((a, b) => b.score - a.score)
+                    .slice(0, 3);
+            }
+            if (!entries.length) entries = [{ move: bestMove, score: 0 }];
+            const exps = entries.map(e => Math.exp(e.score / 14));
+            const sum = exps.reduce((a, b) => a + b, 0) || 1;
+            const list = entries.map((e, i) => {
+                const a = { move: e.move, color: palette[i] };
+                if (entries.length > 1) {
+                    const pct = Math.round(100 * exps[i] / sum);
+                    if (pct >= 2) a.pct = pct;
+                }
+                return a;
+            });
+            if (list.length === 1) delete list[0].color;
+            const badge = maiaBadge();
+            if (badge) list[0].destBadge = badge;
+            return list;
+        }
         const list = [{ move: bestMove, color: '#29b6f6' }];
         if (T.multiPvEnabled && T.candidates.length) {
             const byKey = {};

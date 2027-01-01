@@ -48,6 +48,11 @@ window.TitanState = {
     // `info ... multipv N ... pv <move>` lines during analysis:
     // [{ move, kind, value (White-relative), depth }, ...] by rank.
     multiPvEnabled: true,
+
+    // Maia-style human-moves mode (persisted): shallow search
+    // re-ranked by human priors (see engine.js humanPrior) so the
+    // arrows suggest the natural human move, not the alien best move
+    maiaMode: false,
     candidates: [],
     lastPos: null,        // last scanned piece array (a8 first), set by board.js
     lastPieceCount: 0,    // pieces found in the last scan (0 = board unreadable, e.g. lichess DOM change)
