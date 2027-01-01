@@ -28,6 +28,7 @@ window.TitanState = {
     // display preferences (persisted in chrome.storage)
     arrowColor: '#00f2ff',
     arrowMode: 'arrow',   // 'arrow' or 'highlight'
+    arrowStyle: 'classic', // 'classic' | 'center' | 'spear' | 'rail'
 
     // play style (persisted) — 'balanced' | 'aggressive' | 'defensive'
     // maps to a Stockfish Contempt value in engine.js (PLAY_STYLES).

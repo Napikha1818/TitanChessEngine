@@ -473,11 +473,12 @@
         return { icon: '•', tier: 'neutral', text };
     }
 
-    // build the arrow list for a bestmove: the best move first
-    // (user's arrow color), then MultiPV runners-up in amber/red
-    // with percentage shares (softmax over their evals, temp 90cp).
+    // build the arrow list for a bestmove: top-3 candidates use the
+    // fixed reference palette — cyan best, gold second, red third.
+    // single-move mode keeps the user's chosen arrow color.
+    // percentages are softmax shares over their evals (temp 90cp).
     function buildMoveList(bestMove) {
-        const list = [{ move: bestMove }];
+        const list = [{ move: bestMove, color: '#29b6f6' }];
         if (T.multiPvEnabled && T.candidates.length) {
             const byKey = {};
             T.candidates.forEach(c => { if (c && c.move) byKey[c.move.substring(0, 4)] = c; });
@@ -485,7 +486,7 @@
                 .filter(c => c && c.move && c.move.substring(0, 4) !== bestMove.substring(0, 4))
                 .forEach(c => list.push({
                     move: c.move,
-                    color: list.length === 1 ? '#ffb400' : '#ff4d4d',
+                    color: list.length === 1 ? '#f7b500' : '#e03131',
                     cand: c
                 }));
             list.length = Math.min(list.length, 3);
@@ -505,6 +506,7 @@
                 });
             }
         }
+        if (list.length === 1) delete list[0].color;
         const badge = buildDestBadge();
         if (badge) list[0].destBadge = badge;
         return list;

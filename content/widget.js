@@ -227,22 +227,47 @@
             ['theme', '🌈', 'Themes', false], ['settings', '⚙️', 'Settings', false]
         ];
 
+        const ENGINE_PRESETS = [
+            [0, '♟', 'BRONZE', '1000 ELO · STARTER'],
+            [5, '♞', 'GOLD', '1600 ELO · CLUB'],
+            [10, '♜', 'IM', '2200 ELO · MASTER'],
+            [13, '♛', 'STOCKFISH', '3000 ELO · MAX']
+        ];
+
         const enginePanel = h('div', { cls: 'tab-content active', attrs: { 'data-content': 'engine' } }, [
             h('div', { cls: 'widget-modes' }, [
                 h('div', { cls: 'mode-btn threat', text: 'THREAT' }),
                 h('div', { cls: 'mode-btn account active', text: 'ACCOUNT' }),
                 h('div', { cls: 'mode-btn combat', text: 'COMBAT' })
             ]),
+            h('div', { cls: 'section-label', style: 'margin:8px 10px 0;', text: 'SELECT ENGINE PRESET' }),
+            h('div', { cls: 'engine-presets' }, ENGINE_PRESETS.map(([idx, glyph, name, sub]) =>
+                h('div', { cls: 'engine-preset-card' + (idx === 0 ? ' active' : ''), attrs: { 'data-elo-index': String(idx) } }, [
+                    h('span', { cls: 'engine-preset-avatar', text: glyph }),
+                    h('div', { cls: 'engine-preset-meta' }, [
+                        h('div', { cls: 'engine-preset-name', text: name }),
+                        h('div', { cls: 'engine-preset-sub', text: sub })
+                    ])
+                ])
+            )),
             h('div', { cls: 'widget-elo' }, [
+                h('div', { cls: 'section-label', style: 'margin-bottom:5px;', text: 'PLAY STRENGTH' }),
                 h('div', { cls: 'elo-slider' }, [
-                    h('div', { cls: 'elo-arrow', attrs: { 'data-action': 'first' }, text: '«' }),
-                    h('div', { cls: 'elo-arrow', attrs: { 'data-action': 'prev' }, text: '‹' }),
+                    h('div', { cls: 'elo-arrow elo-step', attrs: { 'data-action': 'prev' }, text: '‹' }),
                     h('div', { cls: 'elo-display' }, [
                         h('div', { cls: 'elo-value', id: 'elo-value', text: '1000' }),
                         h('div', { cls: 'elo-label', id: 'elo-label', text: 'BRONZE' })
                     ]),
-                    h('div', { cls: 'elo-arrow', attrs: { 'data-action': 'next' }, text: '›' }),
-                    h('div', { cls: 'elo-arrow', attrs: { 'data-action': 'last' }, text: '»' })
+                    h('div', { cls: 'elo-arrow elo-step', attrs: { 'data-action': 'next' }, text: '›' })
+                ]),
+                h('div', { cls: 'elo-range-bar', id: 'elo-range-bar', attrs: { title: 'Drag or click to set ELO' } }, [
+                    h('div', { cls: 'elo-range-track' }),
+                    h('div', { cls: 'elo-range-fill', id: 'elo-range-fill' }),
+                    h('div', { cls: 'elo-range-knob', id: 'elo-range-knob' })
+                ]),
+                h('div', { cls: 'elo-range-labels' }, [
+                    h('span', { text: '1000 ELO' }),
+                    h('span', { text: '3000 ELO' })
                 ]),
                 h('div', { cls: 'elo-advanced' }, [
                     h('button', { cls: 'advanced-btn', id: 'advanced-btn', text: 'ADVANCED' })
@@ -254,12 +279,12 @@
                 h('div', { cls: 'action-btn queue', id: 'queue-btn', text: 'QUEUE' })
             ]),
             h('div', { cls: 'engine-local-card' }, [
-                h('div', { cls: 'engine-local-label', text: 'LOCAL ENGINE' }),
-                h('div', { cls: 'engine-local-title' }, [
-                    'STOCKFISH',
-                    h('span', { cls: 'engine-local-elo', id: 'engine-local-elo', text: '1000 ELO' })
+                h('span', { cls: 'engine-local-avatar', text: '♛' }),
+                h('div', { cls: 'engine-local-meta' }, [
+                    h('div', { cls: 'engine-local-title', text: 'STOCKFISH' }),
+                    h('div', { cls: 'engine-local-sub', text: 'LOCAL · WASM ENGINE' })
                 ]),
-                h('div', { cls: 'engine-local-sub', text: 'Live move suggestions for your games' })
+                h('span', { cls: 'engine-local-badge', id: 'engine-mode-badge', text: 'ACCOUNT' })
             ]),
             h('div', { cls: 'move-class' }, [
                 h('span', { cls: 'move-class-badge bd-neutral', id: 'move-class-icon', text: '—' }),
@@ -365,6 +390,18 @@
                 h('div', { cls: 'style-note', text: 'Percentages and !! / ! / ★ badges are eval-based estimates from Stockfish scores.' })
             ]),
             h('div', { cls: 'arrow-section' }, [
+                h('div', { cls: 'section-label', text: 'ARROW STYLE' }),
+                h('div', { cls: 'arrow-style-grid' }, [
+                    ['classic', '➜', 'CLASSIC'], ['center', '⌖', 'CENTER TIP'],
+                    ['spear', '➤', 'SPEAR'], ['rail', '▬', 'HOLLOW RAIL']
+                ].map(([style, icon, label], i) =>
+                    h('div', { cls: 'arrow-style-card' + (i === 0 ? ' active' : ''), attrs: { 'data-arrow-style': style } }, [
+                        h('div', { cls: 'arrow-style-icon', text: icon }),
+                        h('div', { cls: 'arrow-style-title', text: label })
+                    ])
+                ))
+            ]),
+            h('div', { cls: 'arrow-section' }, [
                 h('div', { cls: 'section-label', text: 'ARROW COLOR' }),
                 h('div', { cls: 'arrow-color-grid' }, COLOR_LIST.map(([color, name], i) =>
                     h('div', { cls: 'arrow-color-card' + (i === 0 ? ' selected' : ''), attrs: { 'data-color': color } }, [
@@ -433,9 +470,12 @@
         ]);
 
         const root = document.createElement('div');
-        root.appendChild(h('div', { cls: 'widget-status connected', id: 'widget-status-dot' }));
         root.appendChild(h('div', { cls: 'widget-header' }, [
             h('div', { cls: 'widget-title', text: 'TITAN CHESS' }),
+            h('span', { cls: 'header-status-pill', id: 'header-status-pill' }, [
+                h('span', { cls: 'widget-status connected', id: 'widget-status-dot' }),
+                h('span', { id: 'header-status-text', text: 'LOCAL' })
+            ]),
             h('button', { cls: 'widget-minimize', attrs: { title: 'Minimize' }, text: '−' })
         ]));
         root.appendChild(h('div', { cls: 'widget-body' }, [
@@ -547,6 +587,14 @@
             // replay the pop animation on every change (reflow restarts it)
             const eloDisplay = widget.querySelector('.elo-display');
             if (eloDisplay) { eloDisplay.classList.remove('pop'); void eloDisplay.offsetWidth; eloDisplay.classList.add('pop'); }
+            const rangePct = (currentEloIndex / (Eng.ELO_LEVELS.length - 1)) * 100;
+            const rangeFill = widget.querySelector('#elo-range-fill');
+            if (rangeFill) rangeFill.style.width = rangePct + '%';
+            const rangeKnob = widget.querySelector('#elo-range-knob');
+            if (rangeKnob) rangeKnob.style.left = `calc(${rangePct}% - 8px)`;
+            widget.querySelectorAll('.engine-preset-card').forEach(c => {
+                c.classList.toggle('active', parseInt(c.dataset.eloIndex, 10) === currentEloIndex);
+            });
             Eng.setElo(String(Eng.ELO_LEVELS[currentEloIndex]));
             chrome.storage.local.set({ elo: String(Eng.ELO_LEVELS[currentEloIndex]) });
             D.clearArrows();
@@ -614,6 +662,7 @@
                 D.clearArrows();
                 T.currentFen = '';
                 chrome.storage.local.set({ engineMode: mode });
+                updateInfoDisplay();
             });
         });
 
@@ -792,6 +841,37 @@
             });
         });
 
+        // engine preset cards (ENGINE tab): jump straight to an ELO level
+        widget.querySelectorAll('.engine-preset-card').forEach(card => {
+            card.addEventListener('click', function () {
+                currentEloIndex = parseInt(this.dataset.eloIndex, 10);
+                updateEloDisplay();
+            });
+        });
+
+        // ELO range bar: click sets the level by position on the track
+        const eloRangeBar = widget.querySelector('#elo-range-bar');
+        if (eloRangeBar) eloRangeBar.addEventListener('click', function (e) {
+            const r = this.getBoundingClientRect();
+            if (!r.width) return;
+            const ratio = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+            currentEloIndex = Math.round(ratio * (Eng.ELO_LEVELS.length - 1));
+            updateEloDisplay();
+        });
+
+        // arrow style cards (ARROW tab)
+        widget.querySelectorAll('.arrow-style-card').forEach(card => {
+            card.addEventListener('click', function () {
+                T.arrowStyle = this.dataset.arrowStyle;
+                widget.querySelectorAll('.arrow-style-card').forEach(c => c.classList.remove('active'));
+                this.classList.add('active');
+                chrome.storage.local.set({ arrowStyle: T.arrowStyle });
+                const names = { classic: 'CLASSIC', center: 'CENTER TIP', spear: 'SPEAR', rail: 'HOLLOW RAIL' };
+                showStatusNotification(`ARROW STYLE: ${names[T.arrowStyle] || T.arrowStyle.toUpperCase()}`);
+                if (T.arrows.length) D.draw(true);
+            });
+        });
+
         // play style cards (STYLE tab) — applied to the engine as a
         // Contempt value via Eng.setPlayStyle(), persisted for next load.
         widget.querySelectorAll('.play-style-card').forEach(card => {
@@ -811,7 +891,7 @@
     // runs once after widget creation. if you add a new
     // persisted setting, load it here and apply it to the UI.
     function loadWidgetSettings() {
-        chrome.storage.local.get(['elo', 'arrowMode', 'arrowColor', 'theme', 'engineMode', 'queueMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled'], (result) => {
+        chrome.storage.local.get(['elo', 'arrowMode', 'arrowColor', 'theme', 'engineMode', 'queueMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled', 'arrowStyle'], (result) => {
             const widget = document.getElementById('titan-widget');
             if (!widget) return;
 
@@ -881,7 +961,13 @@
             syncEvalUi(T.evalBarEnabled);
             if (D.updateEvalBar) D.updateEvalBar();
 
-            // restore theme (default: dark)
+            // restore arrow style
+            if (result.arrowStyle) {
+                T.arrowStyle = result.arrowStyle;
+                widget.querySelectorAll('.arrow-style-card').forEach(c => c.classList.toggle('active', c.dataset.arrowStyle === T.arrowStyle));
+            }
+
+            // restore theme (default: gold)
             const theme = result.theme || 'gold';
             applyTheme(theme);
             const themeOpt = widget.querySelector(`.theme-option[data-theme="${theme}"]`);
@@ -905,6 +991,10 @@
         const statusText = widget.querySelector('#info-status .status-text');
         if (statusDot) statusDot.classList.toggle('connected', connected);
         if (statusText) statusText.textContent = connected ? 'Connected' : 'Disconnected';
+        const headText = widget.querySelector('#header-status-text');
+        if (headText) headText.textContent = connected ? 'LOCAL' : 'OFFLINE';
+        const headPill = widget.querySelector('#header-status-pill');
+        if (headPill) headPill.classList.toggle('offline', !connected);
         const pill = widget.querySelector('#engine-active-pill');
         if (pill) {
             pill.textContent = connected ? 'STOCKFISH ACTIVE' : 'ENGINE OFFLINE';
@@ -953,8 +1043,11 @@
             infoColor.appendChild(dot);
             infoColor.appendChild(nameEl);
         }
-        const localElo = widget.querySelector('#engine-local-elo');
-        if (localElo) localElo.textContent = Eng.ELO_LEVELS[currentEloIndex] + ' ELO';
+        const modeBadge = widget.querySelector('#engine-mode-badge');
+        if (modeBadge) modeBadge.textContent = T.combatMode ? 'COMBAT' : T.currentMode === 'threat' ? 'THREAT' : 'ACCOUNT';
+        widget.querySelectorAll('.engine-preset-card').forEach(c => {
+            c.classList.toggle('active', parseInt(c.dataset.eloIndex, 10) === currentEloIndex);
+        });
         const infoEval = widget.querySelector('#info-eval-bar');
         if (infoEval) infoEval.textContent = T.evalBarEnabled ? 'On' : 'Off';
         const infoStyle = widget.querySelector('#info-play-style');

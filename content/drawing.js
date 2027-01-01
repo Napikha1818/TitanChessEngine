@@ -104,29 +104,42 @@
         const fx = f.xPct + 50, fy = f.yPct + 50;
         const tx = t.xPct + 50, ty = t.yPct + 50;
 
-        // slim chess.com-style arrow: the marker uses absolute
-        // userSpaceOnUse sizing (the old strokeWidth-scaled marker
-        // ballooned into a huge triangle covering the destination
-        // piece), and the line stops short of the destination
-        // centre so the head lands at the square's edge.
+        // arrow styles (ARROW tab), geometry in the 800x800 viewBox
+        // (square = 100 units). marker uses absolute userSpaceOnUse
+        // sizing so the head never balloons with stroke width.
+        const STYLES = {
+            classic: { inset: 34, glowW: 13, glowO: 0.25, lineW: 8.5, mw: 34, mh: 26, refX: 27, hollow: false },
+            center:  { inset: 6,  glowW: 13, glowO: 0.25, lineW: 8.5, mw: 38, mh: 28, refX: 31, hollow: false },
+            spear:   { inset: 58, glowW: 10, glowO: 0.22, lineW: 7,   mw: 54, mh: 20, refX: 46, hollow: false },
+            rail:    { inset: 34, glowW: 16, glowO: 0.18, lineW: 4.5, mw: 34, mh: 26, refX: 27, hollow: true }
+        };
+        const st = STYLES[T.arrowStyle] || STYLES.classic;
+
         const dx = tx - fx, dy = ty - fy;
         const len = Math.hypot(dx, dy) || 1;
         const ux = dx / len, uy = dy / len;
-        const ex = tx - ux * 34, ey = ty - uy * 34;
+        const inset = Math.min(st.inset, len * 0.4);
+        const ex = tx - ux * inset, ey = ty - uy * inset;
 
         const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
         const marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
         const markerId = 'titan-head-' + Date.now();
         marker.setAttribute('id', markerId);
         marker.setAttribute('markerUnits', 'userSpaceOnUse');
-        marker.setAttribute('markerWidth', '34');
-        marker.setAttribute('markerHeight', '26');
-        marker.setAttribute('refX', '27');
-        marker.setAttribute('refY', '13');
+        marker.setAttribute('markerWidth', String(st.mw));
+        marker.setAttribute('markerHeight', String(st.mh));
+        marker.setAttribute('refX', String(st.refX));
+        marker.setAttribute('refY', String(st.mh / 2));
         marker.setAttribute('orient', 'auto');
         const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-        polygon.setAttribute('points', '0,0 34,13 0,26');
-        polygon.setAttribute('fill', color);
+        polygon.setAttribute('points', `0,0 ${st.mw},${st.mh / 2} 0,${st.mh}`);
+        if (st.hollow) {
+            polygon.setAttribute('fill', 'none');
+            polygon.setAttribute('stroke', color);
+            polygon.setAttribute('stroke-width', '3.5');
+        } else {
+            polygon.setAttribute('fill', color);
+        }
         marker.appendChild(polygon);
         defs.appendChild(marker);
         svg.appendChild(defs);
@@ -136,8 +149,8 @@
         glow.setAttribute('x1', fx); glow.setAttribute('y1', fy);
         glow.setAttribute('x2', ex); glow.setAttribute('y2', ey);
         glow.setAttribute('stroke', color);
-        glow.setAttribute('stroke-width', '13');
-        glow.setAttribute('stroke-opacity', '0.25');
+        glow.setAttribute('stroke-width', String(st.glowW));
+        glow.setAttribute('stroke-opacity', String(st.glowO));
         glow.setAttribute('stroke-linecap', 'round');
         svg.appendChild(glow);
 
@@ -146,7 +159,7 @@
         line.setAttribute('x1', fx); line.setAttribute('y1', fy);
         line.setAttribute('x2', ex); line.setAttribute('y2', ey);
         line.setAttribute('stroke', color);
-        line.setAttribute('stroke-width', '8.5');
+        line.setAttribute('stroke-width', String(st.lineW));
         line.setAttribute('stroke-opacity', '0.92');
         line.setAttribute('stroke-linecap', 'round');
         line.setAttribute('marker-end', `url(#${markerId})`);
