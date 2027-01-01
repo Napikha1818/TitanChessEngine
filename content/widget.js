@@ -76,6 +76,32 @@
         if (live) live.classList.toggle('disabled', !enabled);
     }
 
+    // reflect T.multiPvEnabled on the MultiPV toggle cards
+    function syncMultiPvUi(enabled) {
+        const widget = document.getElementById('titan-widget');
+        if (!widget) return;
+        widget.querySelectorAll('.multi-toggle-card').forEach(c => {
+            c.classList.toggle('active', c.dataset.multi === String(enabled));
+        });
+    }
+
+    // single entry point for the top-moves (MultiPV) toggle.
+    // turning it off collapses the board display to the best move;
+    // either way the next analysis picks the new setting up.
+    function setMultiPvEnabled(enabled) {
+        T.multiPvEnabled = enabled;
+        chrome.storage.local.set({ multiPvEnabled: enabled });
+        syncMultiPvUi(enabled);
+        T.candidates = [];
+        if (!enabled && T.arrows.length > 1) {
+            T.pendingArrows = [T.arrows[0]];
+            T.arrows = [T.arrows[0]];
+            if (D.draw) D.draw(true);
+        }
+        T.currentFen = ''; // force re-analysis with the new setting
+        updateMoveDisplay();
+    }
+
     // single entry point for toggling the eval bar: state, storage,
     // board bar, widget bar, and info tab all follow from here.
     function setEvalEnabled(enabled) {
@@ -146,7 +172,8 @@
         ['light', 'LIGHT', 'linear-gradient(135deg, #f5f5f5 0%, #00f2ff 100%)'],
         ['purple', 'PURPLE', 'linear-gradient(135deg, #0a0f19 0%, #a855f7 100%)'],
         ['green', 'GREEN', 'linear-gradient(135deg, #0a0f19 0%, #10b981 100%)'],
-        ['orange', 'ORANGE', 'linear-gradient(135deg, #0a0f19 0%, #f97316 100%)']
+        ['orange', 'ORANGE', 'linear-gradient(135deg, #0a0f19 0%, #f97316 100%)'],
+        ['gold', 'GOLD', 'linear-gradient(135deg, #171208 0%, #e3b341 100%)']
     ];
     const COLOR_LIST = [
         ['#00f2ff', 'CYAN'], ['#00ff88', 'GREEN'], ['#ff00ff', 'MAGENTA'],
@@ -186,8 +213,7 @@
     // structure is identical to the old innerHTML template — same ids,
     // classes, and data attributes, so CSS and event wiring are unchanged.
     function buildWidgetDom() {
-        const TABS = [['engine', 'ENGINE'], ['info', 'INFO'], ['style', 'STYLE'], ['arrow', 'ARROW'], ['eval', 'EVAL']];
-        const ICONS = [['engine', '⚙️', 'Engine'], ['info', 'ℹ️', 'Info'], ['style', '🎨', 'Style'], ['arrow', '➜', 'Arrow'], ['eval', '📊', 'Eval']];
+        const TABS = [['engine', 'ENGINE', '⚙️'], ['info', 'INFO', 'ℹ️'], ['style', 'STYLE', '🎨'], ['arrow', 'ARROW', '➜'], ['eval', 'EVAL', '📊']];
         const TOOLS = [
             ['highlight', '🔆', 'Highlight Mode', false], ['arrow', '➜', 'Arrow Mode', true],
             ['color', '🎨', 'Arrow Color', false], ['eval', '📊', 'Eval Bar', true],
@@ -219,7 +245,39 @@
                 h('div', { cls: 'action-btn hide', id: 'hide-btn', text: 'HIDE' }),
                 h('div', { cls: 'action-btn auto active', id: 'auto-btn', text: 'AUTO' }),
                 h('div', { cls: 'action-btn queue', id: 'queue-btn', text: 'QUEUE' })
-            ])
+            ]),
+            h('div', { cls: 'engine-local-card' }, [
+                h('div', { cls: 'engine-local-label', text: 'LOCAL ENGINE' }),
+                h('div', { cls: 'engine-local-title' }, [
+                    'STOCKFISH',
+                    h('span', { cls: 'engine-local-elo', id: 'engine-local-elo', text: '1000 ELO' })
+                ]),
+                h('div', { cls: 'engine-local-sub', text: 'Live move suggestions for your games' })
+            ]),
+            h('div', { cls: 'move-class' }, [
+                h('span', { cls: 'move-class-badge bd-neutral', id: 'move-class-icon', text: '—' }),
+                h('span', { cls: 'move-class-text', id: 'move-class-text', text: 'No suggestion yet' })
+            ]),
+            h('div', { cls: 'top-moves' }, [
+                h('div', { cls: 'section-label', text: 'TOP MOVES' }),
+                h('div', { cls: 'top-move-row empty' }, [
+                    h('span', { cls: 'top-move-dot rank-1' }),
+                    h('span', { cls: 'top-move-text', text: '—' }),
+                    h('span', { cls: 'top-move-pct', text: '' })
+                ]),
+                h('div', { cls: 'top-move-row empty' }, [
+                    h('span', { cls: 'top-move-dot rank-2' }),
+                    h('span', { cls: 'top-move-text', text: '—' }),
+                    h('span', { cls: 'top-move-pct', text: '' })
+                ]),
+                h('div', { cls: 'top-move-row empty' }, [
+                    h('span', { cls: 'top-move-dot rank-3' }),
+                    h('span', { cls: 'top-move-text', text: '—' }),
+                    h('span', { cls: 'top-move-pct', text: '' })
+                ])
+            ]),
+            h('div', { cls: 'engine-active-pill', id: 'engine-active-pill', text: 'STOCKFISH ACTIVE' }),
+            h('div', { cls: 'engine-status-line', id: 'engine-status-line', text: 'Connected · live arrows' })
         ]);
 
         const infoPanel = h('div', { cls: 'tab-content', style: 'display:none;', attrs: { 'data-content': 'info' } }, [
@@ -281,6 +339,14 @@
                     card('arrow-mode-icon', '🔆', 'arrow-mode-title', 'HIGHLIGHT', 'arrow-mode-desc', ['Square highlights'], 'arrow-mode-card', { 'data-mode': 'highlight' }),
                     card('arrow-mode-icon', '➜', 'arrow-mode-title', 'ARROW', 'arrow-mode-desc', ['Directional arrows'], 'arrow-mode-card active', { 'data-mode': 'arrow' })
                 ])
+            ]),
+            h('div', { cls: 'arrow-section' }, [
+                h('div', { cls: 'section-label', text: 'SUGGESTED MOVES' }),
+                h('div', { cls: 'arrow-mode-grid' }, [
+                    card('eval-toggle-icon', '➜', 'eval-toggle-title', 'SINGLE', 'eval-toggle-desc', ['Best move only'], 'eval-toggle-card multi-toggle-card', { 'data-multi': 'false' }),
+                    card('eval-toggle-icon', '🎯', 'eval-toggle-title', 'TOP 3', 'eval-toggle-desc', ['3 moves + %'], 'eval-toggle-card multi-toggle-card active', { 'data-multi': 'true' })
+                ]),
+                h('div', { cls: 'style-note', text: 'Percentages and !! / ! / ★ badges are eval-based estimates from Stockfish scores.' })
             ]),
             h('div', { cls: 'arrow-section' }, [
                 h('div', { cls: 'section-label', text: 'ARROW COLOR' }),
@@ -357,11 +423,11 @@
             h('button', { cls: 'widget-minimize', attrs: { title: 'Minimize' }, text: '−' })
         ]));
         root.appendChild(h('div', { cls: 'widget-body' }, [
-            h('div', { cls: 'widget-tabs' }, TABS.map(([name, label], i) =>
-                h('div', { cls: 'widget-tab' + (i === 0 ? ' active' : ''), attrs: { 'data-tab': name }, text: label })
-            )),
-            h('div', { cls: 'widget-icons' }, ICONS.map(([name, icon, title], i) =>
-                h('div', { cls: 'widget-icon' + (i === 0 ? ' active' : ''), attrs: { 'data-icon': name, title }, text: icon })
+            h('div', { cls: 'widget-tabs' }, TABS.map(([name, label, icon], i) =>
+                h('div', { cls: 'widget-tab' + (i === 0 ? ' active' : ''), attrs: { 'data-tab': name, title: label } }, [
+                    h('span', { cls: 'tab-icon', text: icon }),
+                    label
+                ])
             )),
             h('div', { cls: 'tab-content-container' }, [enginePanel, infoPanel, stylePanel, arrowPanel, evalPanel]),
             h('div', { cls: 'widget-toolbar' }, TOOLS.map(([tool, icon, title, active]) =>
@@ -695,6 +761,15 @@
             });
         });
 
+        // suggested-moves toggle cards (ARROW tab): single vs top-3 MultiPV
+        widget.querySelectorAll('.multi-toggle-card').forEach(card => {
+            card.addEventListener('click', function () {
+                const enabled = this.dataset.multi === 'true';
+                setMultiPvEnabled(enabled);
+                showStatusNotification(enabled ? 'TOP MOVES: ON' : 'TOP MOVES: OFF');
+            });
+        });
+
         // play style cards (STYLE tab) — applied to the engine as a
         // Contempt value via Eng.setPlayStyle(), persisted for next load.
         widget.querySelectorAll('.play-style-card').forEach(card => {
@@ -714,7 +789,7 @@
     // runs once after widget creation. if you add a new
     // persisted setting, load it here and apply it to the UI.
     function loadWidgetSettings() {
-        chrome.storage.local.get(['elo', 'arrowMode', 'arrowColor', 'theme', 'engineMode', 'queueMode', 'playStyle', 'evalBarEnabled'], (result) => {
+        chrome.storage.local.get(['elo', 'arrowMode', 'arrowColor', 'theme', 'engineMode', 'queueMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled'], (result) => {
             const widget = document.getElementById('titan-widget');
             if (!widget) return;
 
@@ -775,6 +850,10 @@
                 widget.querySelectorAll('.play-style-card').forEach(c => c.classList.toggle('active', c.dataset.style === T.playStyle));
             }
 
+            // restore top-moves mode (default: on)
+            T.multiPvEnabled = result.multiPvEnabled !== false;
+            syncMultiPvUi(T.multiPvEnabled);
+
             // restore eval bar (default: on — it's unlocked for everyone)
             T.evalBarEnabled = result.evalBarEnabled !== false;
             syncEvalUi(T.evalBarEnabled);
@@ -804,6 +883,13 @@
         const statusText = widget.querySelector('#info-status .status-text');
         if (statusDot) statusDot.classList.toggle('connected', connected);
         if (statusText) statusText.textContent = connected ? 'Connected' : 'Disconnected';
+        const pill = widget.querySelector('#engine-active-pill');
+        if (pill) {
+            pill.textContent = connected ? 'STOCKFISH ACTIVE' : 'ENGINE OFFLINE';
+            pill.classList.toggle('offline', !connected);
+        }
+        const statusLine = widget.querySelector('#engine-status-line');
+        if (statusLine) statusLine.textContent = connected ? 'Connected · live arrows' : 'Engine not responding';
     }
 
     // toast notification pill at the bottom of the screen.
@@ -845,6 +931,8 @@
             infoColor.appendChild(dot);
             infoColor.appendChild(nameEl);
         }
+        const localElo = widget.querySelector('#engine-local-elo');
+        if (localElo) localElo.textContent = Eng.ELO_LEVELS[currentEloIndex] + ' ELO';
         const infoEval = widget.querySelector('#info-eval-bar');
         if (infoEval) infoEval.textContent = T.evalBarEnabled ? 'On' : 'Off';
         const infoStyle = widget.querySelector('#info-play-style');
@@ -906,9 +994,42 @@
         if (queueBtn) queueBtn.textContent = T.queueMode ? `QUEUE (${T.moveQueue.length})` : 'QUEUE';
     }
 
+    // refresh the ENGINE tab move readout: classification badge,
+    // top-moves list with percentages. called by engine.showMove().
+    // built with textContent/classList only (Trusted Types safe).
+    function updateMoveDisplay() {
+        const widget = document.getElementById('titan-widget');
+        if (!widget) return;
+        const rows = widget.querySelectorAll('.top-move-row');
+        const arrows = T.arrows || [];
+        rows.forEach((row, i) => {
+            const a = arrows[i];
+            const textEl = row.querySelector('.top-move-text');
+            const pctEl = row.querySelector('.top-move-pct');
+            row.classList.toggle('empty', !a);
+            if (textEl) textEl.textContent = a ? `${a.move.substring(0, 2).toUpperCase()} → ${a.move.substring(2, 4).toUpperCase()}` : '—';
+            if (pctEl) pctEl.textContent = a && a.pct !== null && a.pct !== undefined ? a.pct + '%' : '';
+        });
+
+        const badge = arrows[0] && arrows[0].destBadge;
+        const iconEl = widget.querySelector('#move-class-icon');
+        const textEl = widget.querySelector('#move-class-text');
+        if (iconEl) {
+            iconEl.textContent = badge ? badge.icon : '—';
+            iconEl.className = 'move-class-badge bd-' + (badge ? badge.tier : 'neutral');
+        }
+        if (textEl) {
+            if (!badge) textEl.textContent = 'No suggestion yet';
+            else {
+                const label = { brilliant: 'Brilliant', great: 'Great', best: 'Best', neutral: 'Best move' }[badge.tier] || 'Best move';
+                textEl.textContent = `${label} · ${badge.text}`;
+            }
+        }
+    }
+
     // public API — other modules call these to update the widget
     window.TitanWidget = {
         createFloatingWidget, updateStatus, showStatusNotification,
-        updateInfoDisplay, updateQueueDisplay, updateEvalDisplay, syncEvalUi
+        updateInfoDisplay, updateQueueDisplay, updateEvalDisplay, syncEvalUi, updateMoveDisplay
     };
 })();

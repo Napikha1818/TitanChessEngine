@@ -100,6 +100,25 @@
     --glow: rgba(249, 115, 22, 0.4);
 }
 
+#titan-widget[data-theme="gold"] {
+    --bg-primary: #171208;
+    --bg-secondary: #0d0b06;
+    --bg-card: rgba(0, 0, 0, 0.4);
+    --bg-input: rgba(0, 0, 0, 0.55);
+    --bg-hover: rgba(227, 179, 65, 0.1);
+    --accent: #e3b341;
+    --accent-rgb: 227, 179, 65;
+    --accent-dark: #b8860b;
+    --header-bg: linear-gradient(135deg, #e3b341 0%, #b8860b 100%);
+    --header-text: #1a1405;
+    --text-primary: #fdf6df;
+    --text-secondary: #cbb98a;
+    --text-muted: #8a7a52;
+    --border-color: rgba(227, 179, 65, 0.35);
+    --border-subtle: rgba(227, 179, 65, 0.08);
+    --glow: rgba(227, 179, 65, 0.4);
+}
+
 /* ==================== ROOT ==================== */
 #titan-widget {
     position: fixed;
@@ -137,11 +156,11 @@
 
 /* ==================== HEADER ==================== */
 .widget-header {
-    background: var(--header-bg);
-    background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, transparent 55%), var(--header-bg);
-    padding: 7px 10px;
+    position: relative;
+    background: linear-gradient(135deg, var(--bg-secondary) 0%, var(--bg-primary) 100%);
+    padding: 8px 10px;
     display: flex;
-    justify-content: space-between;
+    justify-content: center;
     align-items: center;
     cursor: grab;
     border-bottom: 1px solid var(--border-color);
@@ -152,20 +171,30 @@
 #titan-widget.dragging .widget-header { cursor: grabbing; }
 
 .widget-title {
-    font-size: 13px;
-    font-weight: 800;
-    color: var(--header-text);
-    letter-spacing: 2px;
-    text-shadow: 0 1px 2px rgba(255, 255, 255, 0.25);
+    font-size: 12px;
+    font-weight: 900;
+    color: var(--accent);
+    letter-spacing: 2.5px;
+    text-align: center;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 5px 16px;
+    background: rgba(0, 0, 0, 0.35);
+    box-shadow: inset 0 0 12px rgba(var(--accent-rgb), 0.08), 0 0 10px var(--glow);
+    transition: color 0.3s var(--ease-out), border-color 0.3s var(--ease-out);
 }
 
 .widget-minimize {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
     width: 20px;
     height: 20px;
-    background: rgba(0, 0, 0, 0.28);
-    border: none;
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
     border-radius: 6px;
-    color: inherit;
+    color: var(--text-secondary);
     font-size: 14px;
     line-height: 1;
     cursor: pointer;
@@ -177,7 +206,7 @@
 }
 
 .widget-minimize:hover { background: rgba(0, 0, 0, 0.45); }
-.widget-minimize:active { transform: scale(0.9); }
+.widget-minimize:active { transform: translateY(-50%) scale(0.9); }
 
 /* ==================== TAB BAR ==================== */
 .widget-tabs {
@@ -190,7 +219,11 @@
 }
 
 .widget-tab {
-    padding: 7px 3px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    padding: 6px 2px 5px;
     text-align: center;
     font-size: 9px;
     font-weight: 700;
@@ -204,6 +237,8 @@
 
 .widget-tab:hover { background: var(--bg-hover); color: var(--text-primary); }
 .widget-tab:active { transform: scale(0.95); }
+
+.tab-icon { font-size: 13px; line-height: 1.15; }
 
 .widget-tab.active {
     background: rgba(var(--accent-rgb), 0.18);
@@ -672,7 +707,7 @@
 /* Theme pickers */
 .theme-grid {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(3, 1fr);
     gap: 7px;
 }
 
@@ -1069,7 +1104,7 @@
 }
 
 /* Theme cards (compact) */
-.theme-grid-compact { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+.theme-grid-compact { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
 
 .theme-card {
     cursor: pointer;
@@ -1140,6 +1175,165 @@
 @keyframes titanHighlightIn {
     from { opacity: 0; }
     to   { opacity: 1; }
+}
+
+/* ==================== ENGINE CARD / MOVE CLASS / TOP MOVES ==================== */
+.engine-local-card {
+    margin: 8px 8px 0;
+    padding: 10px 11px;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.13) 0%, rgba(0, 0, 0, 0.28) 70%);
+}
+
+.engine-local-label {
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: 1.6px;
+    color: var(--accent);
+    margin-bottom: 3px;
+}
+
+.engine-local-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 15px;
+    font-weight: 900;
+    letter-spacing: 1px;
+    color: var(--text-primary);
+}
+
+.engine-local-elo {
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    color: var(--accent);
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    padding: 2px 8px;
+}
+
+.engine-local-sub { margin-top: 2px; font-size: 8.5px; color: var(--text-muted); }
+
+.move-class {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 7px 8px 0;
+    padding: 7px 9px;
+    border-radius: 10px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
+}
+
+.move-class-badge {
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 900;
+    font-size: 11px;
+    flex-shrink: 0;
+    color: #fff;
+    transition: background 0.35s var(--ease-out), transform 0.25s var(--ease-out);
+}
+
+.move-class-text { font-size: 10.5px; font-weight: 800; letter-spacing: 0.4px; color: var(--text-primary); }
+
+/* chess.com-style brilliant tiers (shared by widget + board badges) */
+.bd-brilliant { background: linear-gradient(135deg, #12c99b 0%, #0a7d5f 100%); box-shadow: 0 0 10px rgba(18, 201, 155, 0.55); }
+.bd-great { background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%); box-shadow: 0 0 10px rgba(59, 130, 246, 0.5); }
+.bd-best { background: linear-gradient(135deg, #f0c040 0%, #c8920a 100%); box-shadow: 0 0 10px rgba(227, 179, 65, 0.5); }
+.bd-neutral { background: #3c4654; }
+
+.top-moves { margin: 8px 8px 0; }
+
+.top-move-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-input);
+    border-radius: 9px;
+    margin-bottom: 5px;
+    transition: opacity 0.3s var(--ease-out), border-color 0.3s var(--ease-out);
+}
+
+.top-move-row.empty { opacity: 0.4; }
+
+.top-move-dot { width: 9px; height: 9px; border-radius: 50%; background: #555; flex-shrink: 0; }
+.top-move-dot.rank-1 { background: var(--accent); box-shadow: 0 0 7px var(--glow); }
+.top-move-dot.rank-2 { background: #ffb400; }
+.top-move-dot.rank-3 { background: #ff4d4d; }
+
+.top-move-text {
+    flex: 1;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.top-move-pct { font-size: 10.5px; font-weight: 800; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+.engine-active-pill {
+    margin: 8px 8px 0;
+    text-align: center;
+    padding: 8px;
+    border-radius: 10px;
+    font-size: 10px;
+    font-weight: 900;
+    letter-spacing: 1.6px;
+    color: #04121a;
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%);
+    box-shadow: 0 4px 14px var(--glow);
+    transition: background 0.35s var(--ease-out), color 0.35s var(--ease-out), box-shadow 0.35s var(--ease-out);
+}
+
+.engine-active-pill.offline { background: #33333f; color: #8a8a96; box-shadow: none; }
+
+.engine-status-line { text-align: center; font-size: 8.5px; color: var(--text-muted); padding: 5px 8px 9px; }
+
+/* board badges: % at the from-square, eval/!! at the to-square */
+.titan-move-badge span {
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+    font-size: clamp(9px, 1.7vw, 13px);
+    font-weight: 800;
+    color: #fff;
+    padding: 1px 5px;
+    border-radius: 4px;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+.titan-eval-badge-icon {
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+    font-size: 9px;
+    font-weight: 900;
+    color: #fff;
+    margin-right: 2px;
+    flex-shrink: 0;
+}
+
+.titan-eval-badge-text {
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+    font-size: clamp(9px, 1.6vw, 12px);
+    font-weight: 800;
+    color: #fff;
+    background: rgba(10, 14, 20, 0.88);
+    border-radius: 4px;
+    padding: 1px 5px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
 
 /* ==================== REDUCED MOTION ==================== */

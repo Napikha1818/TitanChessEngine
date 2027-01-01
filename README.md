@@ -21,10 +21,12 @@ Titan Chess is a browser extension that overlays move suggestions on chess.com a
 - **Combat Mode** — Higher depth and skill for each ELO level when you need an edge
 - **Queue Mode** — Pre-analyzes during opponent's turn for faster suggestions
 - **Arrow & Highlight Modes** — Visual move suggestions via DOM injection (works on desktop and mobile)
+- **Top 3 Moves** — MultiPV candidate arrows (blue/amber/red) with percentage shares and a live top-moves list in the widget
+- **Brilliant-style Badges** — `!!` / `!` / `★` eval-tier badges on the suggested move's destination square (eval-based estimates)
 - **Eval Bar** — Live evaluation bar on the board edge + score readout in the widget (from your side)
 - **Play Styles** — Aggressive / Balanced / Defensive engine personalities (Stockfish Contempt)
 - **Everything unlocked** — ELO 1000–3000, eval bar, and play styles included; no premium tier, no account
-- **5 Themes** — Dark, Light, Purple, Green, Orange
+- **6 Themes** — Dark, Light, Purple, Green, Orange, Gold
 - **Draggable Widget** — Floating dashboard with tabbed interface
 - **Settings Persistence** — All preferences saved via `chrome.storage`
 - **Hash Table Caching** — 16MB/32MB transposition table for faster repeated analysis

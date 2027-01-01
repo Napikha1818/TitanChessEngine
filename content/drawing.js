@@ -144,6 +144,46 @@
         return svg;
     }
 
+    // percentage badge pinned to the bottom of the from-square,
+    // chess.com-review style. rank 1 uses the user's arrow color.
+    function createMoveBadge(a, orientation, rank, baseColor) {
+        if (a.pct === null || a.pct === undefined) return null;
+        const pos = sqToTransform(a.move.substring(0, 2), orientation);
+        if (!pos) return null;
+        const el = document.createElement('div');
+        el.className = 'titan-move-badge rank-' + rank;
+        el.style.cssText = 'position:absolute;width:12.5%;height:12.5%;display:flex;align-items:flex-end;' +
+            `justify-content:center;padding-bottom:4%;pointer-events:none;` +
+            `transform:translate(${pos.xPct}%,${pos.yPct}%);`;
+        const span = document.createElement('span');
+        span.textContent = a.pct + '%';
+        span.style.background = a.color || baseColor;
+        el.appendChild(span);
+        return el;
+    }
+
+    // eval/Brilliant-style badge pinned to the top of the to-square.
+    // built with createElement so it survives Trusted Types (lichess).
+    function createDestBadge(a, orientation) {
+        if (!a.destBadge) return null;
+        const pos = sqToTransform(a.move.substring(2, 4), orientation);
+        if (!pos) return null;
+        const el = document.createElement('div');
+        el.className = 'titan-eval-badge';
+        el.style.cssText = 'position:absolute;width:12.5%;height:12.5%;display:flex;align-items:flex-start;' +
+            `justify-content:center;padding-top:3%;pointer-events:none;` +
+            `transform:translate(${pos.xPct}%,${pos.yPct}%);`;
+        const icon = document.createElement('span');
+        icon.className = 'titan-eval-badge-icon bd-' + a.destBadge.tier;
+        icon.textContent = a.destBadge.icon;
+        const txt = document.createElement('span');
+        txt.className = 'titan-eval-badge-text';
+        txt.textContent = a.destBadge.text;
+        el.appendChild(icon);
+        el.appendChild(txt);
+        return el;
+    }
+
     // main render function — clears previous overlays and draws
     // whatever is in T.arrows[]. called from monitor loop.
     function draw(force) {
@@ -153,7 +193,7 @@
 
             // clear previous arrows/highlights only — the eval bar
             // lives in the same container and must survive redraws
-            container.querySelectorAll('.titan-arrow, .titan-highlight').forEach(el => el.remove());
+            container.querySelectorAll('.titan-arrow, .titan-highlight, .titan-move-badge, .titan-eval-badge').forEach(el => el.remove());
 
             if (!T.arrows.length) { updateEvalBar(); return; }
 
@@ -162,20 +202,26 @@
 
             T.forceRedraw = false;
 
-            T.arrows.forEach(a => {
+            T.arrows.forEach((a, idx) => {
                 if (!a || !a.move || a.move.length < 4) return;
                 const from = a.move.substring(0, 2), to = a.move.substring(2, 4);
+                const arrowColor = a.color || color;
 
                 if (T.arrowMode === 'highlight') {
-                    const fromEl = createHighlightEl(from, orientation, color, 0.35);
-                    const toEl = createHighlightEl(to, orientation, color, 0.5);
+                    const fromEl = createHighlightEl(from, orientation, arrowColor, 0.35);
+                    const toEl = createHighlightEl(to, orientation, arrowColor, 0.5);
                     if (fromEl) container.appendChild(fromEl);
                     if (toEl) container.appendChild(toEl);
                 } else {
                     // arrow mode (SVG)
-                    const arrowEl = createArrowSvg(from, to, orientation, color);
+                    const arrowEl = createArrowSvg(from, to, orientation, arrowColor);
                     if (arrowEl) container.appendChild(arrowEl);
                 }
+
+                const pctBadge = createMoveBadge(a, orientation, idx + 1, color);
+                if (pctBadge) container.appendChild(pctBadge);
+                const destBadge = createDestBadge(a, orientation);
+                if (destBadge) container.appendChild(destBadge);
             });
             updateEvalBar();
         } catch (err) {
@@ -186,7 +232,7 @@
     function clearArrows() {
         T.arrows = [];
         if (overlayContainer) {
-            overlayContainer.querySelectorAll('.titan-arrow, .titan-highlight').forEach(el => el.remove());
+            overlayContainer.querySelectorAll('.titan-arrow, .titan-highlight, .titan-move-badge, .titan-eval-badge').forEach(el => el.remove());
         }
     }
 

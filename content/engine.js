@@ -308,6 +308,24 @@
         if (!scoreMatch) return;
         const depthMatch = line.match(/\bdepth (\d+)/);
         let value = parseInt(scoreMatch[2], 10);
+
+        // MultiPV candidate capture: `info depth N multipv K ... pv e2e4 ...`
+        // stored by rank (White-relative value, same flip as eval below).
+        // runs on every info line — the 80ms throttle below only gates
+        // the DOM pushes, not the data.
+        const pvMatch = line.match(/\bpv ([a-h][1-8][a-h][1-8][qrbn]?)/);
+        if (pvMatch && T.multiPvEnabled) {
+            const mpMatch = line.match(/\bmultipv (\d+)/);
+            const rank = mpMatch ? parseInt(mpMatch[1], 10) - 1 : 0;
+            let candValue = value;
+            if ((T.currentFen || '').split(' ')[1] === 'b') candValue = -candValue;
+            T.candidates[rank] = {
+                move: pvMatch[1],
+                kind: scoreMatch[1],
+                value: candValue,
+                depth: depthMatch ? parseInt(depthMatch[1], 10) : 0
+            };
+        }
         const turn = (T.currentFen || '').split(' ')[1];
         if (turn === 'b') value = -value;
         T.evalScore = {
@@ -375,6 +393,14 @@
         }
     }
 
+    // MultiPV: 3 candidate moves for the "top moves" display, or 1
+    // (single best move, faster) when the user turned it off.
+    // must be set before each `go` — it's a search parameter.
+    function applyMultiPv() {
+        if (!T.stockfishWorker) return;
+        T.stockfishWorker.postMessage(`setoption name MultiPV value ${T.multiPvEnabled ? 3 : 1}`);
+    }
+
     // send a position to stockfish for analysis.
     // picks config from COMBAT_CONFIG or ELO_CONFIG based on mode.
     // if already analyzing, send 'stop' first to abort the previous
@@ -394,6 +420,8 @@
         const cfg = configTable[T.currentElo] || configTable['1000'];
         // don't send 'ucinewgame' here — it resets the hash table
         // and kills all cached positions. only sent on actual new games.
+        T.candidates = [];
+        applyMultiPv();
         T.stockfishWorker.postMessage(`position fen ${fen}`);
         // use movetime as a cap if configured — stockfish searches
         // up to the depth limit but stops early if time runs out.
@@ -402,6 +430,73 @@
             ? `go depth ${cfg.depth} movetime ${cfg.movetime}`
             : `go depth ${cfg.depth}`;
         T.stockfishWorker.postMessage(goCmd);
+    }
+
+    // player-relative centipawns for a candidate score
+    // (candidate values are stored White-relative).
+    function playerCpOf(kind, whiteValue) {
+        const playerWhite = (T.myTurnColor || (T.currentFen || '').split(' ')[1] || 'w') === 'w';
+        let v = kind === 'mate' ? (whiteValue > 0 ? 1500 : -1500)
+                                : Math.max(-1500, Math.min(1500, whiteValue));
+        return playerWhite ? v : -v;
+    }
+
+    // destination badge for the top move, chess.com-style tiers by
+    // how good the position is for the player after the move:
+    //   !! brilliant (teal)  ! great (blue)  ★ best (gold)  • neutral
+    // this is an eval-based heuristic, not a full classification.
+    function buildDestBadge() {
+        const s = T.evalScore;
+        if (!s) return null;
+        const v = playerCpOf(s.kind, s.value);
+        if (s.kind === 'mate') {
+            return v > 0
+                ? { icon: '!!', tier: 'brilliant', text: 'M' + Math.abs(s.value) }
+                : { icon: '•', tier: 'neutral', text: '-M' + Math.abs(s.value) };
+        }
+        const pawns = v / 100;
+        const text = (pawns >= 0 ? '+' : '') + pawns.toFixed(1);
+        if (pawns >= 2) return { icon: '!!', tier: 'brilliant', text };
+        if (pawns >= 0.8) return { icon: '!', tier: 'great', text };
+        if (pawns >= 0.25) return { icon: '★', tier: 'best', text };
+        return { icon: '•', tier: 'neutral', text };
+    }
+
+    // build the arrow list for a bestmove: the best move first
+    // (user's arrow color), then MultiPV runners-up in amber/red
+    // with percentage shares (softmax over their evals, temp 120cp).
+    function buildMoveList(bestMove) {
+        const list = [{ move: bestMove }];
+        if (T.multiPvEnabled && T.candidates.length) {
+            const byKey = {};
+            T.candidates.forEach(c => { if (c && c.move) byKey[c.move.substring(0, 4)] = c; });
+            T.candidates
+                .filter(c => c && c.move && c.move.substring(0, 4) !== bestMove.substring(0, 4))
+                .forEach(c => list.push({
+                    move: c.move,
+                    color: list.length === 1 ? '#ffb400' : '#ff4d4d',
+                    cand: c
+                }));
+            list.length = Math.min(list.length, 3);
+
+            const cps = list.map(a => {
+                const c = a.cand || byKey[a.move.substring(0, 4)];
+                return c ? playerCpOf(c.kind, c.value) : null;
+            });
+            const known = cps.filter(v => v !== null);
+            if (known.length) {
+                const fallback = known.reduce((s, v) => s + v, 0) / known.length;
+                const exps = cps.map(v => Math.exp((v === null ? fallback : v) / 120));
+                const sum = exps.reduce((s, v) => s + v, 0) || 1;
+                list.forEach((a, i) => {
+                    const pct = Math.round(100 * exps[i] / sum);
+                    if (pct >= 2) a.pct = pct;
+                });
+            }
+        }
+        const badge = buildDestBadge();
+        if (badge) list[0].destBadge = badge;
+        return list;
     }
 
     // called when stockfish returns a bestmove.
@@ -416,10 +511,12 @@
 
         // always store the result — monitor() will decide
         // whether to display it based on whose turn it is.
-        T.pendingArrows = [{ move }];
-        T.arrows = [{ move }];
+        const list = buildMoveList(move);
+        T.pendingArrows = [...list];
+        T.arrows = list;
         T.forceRedraw = true;
         D.draw(true);
+        if (window.TitanWidget && window.TitanWidget.updateMoveDisplay) window.TitanWidget.updateMoveDisplay();
     }
 
     // switch to combat-level config on the running engine
@@ -455,6 +552,8 @@
         startAnalyzeWatchdog();
         const configTable = T.combatMode ? COMBAT_CONFIG : ELO_CONFIG;
         const cfg = configTable[T.currentElo] || configTable['1000'];
+        T.candidates = [];
+        applyMultiPv();
         T.stockfishWorker.postMessage(`position fen ${fen}`);
         // pre-analyze at reduced depth, capped at 3 seconds
         const preDepth = Math.max(6, cfg.depth - 4);

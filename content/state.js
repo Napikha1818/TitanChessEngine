@@ -41,6 +41,14 @@ window.TitanState = {
     evalBarEnabled: true,
     evalScore: null,
 
+    // top-moves mode (persisted): when on, Stockfish runs with
+    // MultiPV 3 and the widget/board show the best 3 candidate
+    // moves with percentage shares. candidates are filled from
+    // `info ... multipv N ... pv <move>` lines during analysis:
+    // [{ move, kind, value (White-relative), depth }, ...] by rank.
+    multiPvEnabled: true,
+    candidates: [],
+
     // board DOM references (cached to avoid re-querying every 100ms)
     boardElement: null,
     boardCache: null,      // { board: DOMElement, rect: {x,y,width,height,orientation} }
