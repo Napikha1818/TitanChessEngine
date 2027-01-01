@@ -54,8 +54,12 @@
         if (best) return T.boardElement = best;
 
         // lichess / chessground: the wrap is the square board box,
-        // pieces live in the inner .cg-board
-        best = bestSized(document.querySelectorAll('.cg-board-wrap, .cg-board'));
+        // pieces live in the inner <cg-board> TAG element (it has no
+        // cg-board *class*). prefer the wrap — drawing.js hosts its
+        // overlay there, since chessground owns <cg-board>'s children.
+        best = bestSized(document.querySelectorAll('.cg-board-wrap'));
+        if (best) return T.boardElement = best;
+        best = bestSized(document.querySelectorAll('cg-board, .cg-board'));
         if (best) return T.boardElement = best;
 
         // generic fallback: .board variants (analysis pages, clones)
@@ -64,38 +68,48 @@
     }
 
     function isLichessBoard(board) {
-        return !!board.querySelector('.cg-board') ||
+        return board.tagName === 'CG-BOARD' ||
+            !!board.querySelector('cg-board, .cg-board') ||
             board.classList.contains('cg-board-wrap') ||
             board.classList.contains('cg-board') ||
             !!board.closest('.cg-wrap');
     }
 
     // lichess orientation probes, most explicit first:
-    // data-orientation attributes, flipped classes, then the
-    // coordinate strips (.top runs a->h for white, h->a for black;
-    // .left runs 8->1 for white, 1->8 for black).
+    // lichess puts orientation-white / orientation-black (or a
+    // data-orientation attribute) on the .cg-wrap ANCESTOR of the
+    // <cg-board> element — so walk up from the board before giving
+    // up and scraping the coordinate strips (top runs a->h for
+    // white POV, h->a for black; left runs 8->1 / 1->8).
     function lichessOrientation(board) {
-        const scopes = [board, board.closest('.cg-wrap'),
-            document.querySelector('.cg-wrap')].filter(Boolean);
+        const scopes = [];
+        let el = board;
+        for (let i = 0; el && i < 5; i++) { scopes.push(el); el = el.parentElement; }
+        const wrap = board.closest ? board.closest('.cg-wrap') : null;
+        if (wrap && !scopes.includes(wrap)) scopes.push(wrap);
         for (const c of scopes) {
-            const o = ((c.dataset && c.dataset.orientation) || '').toLowerCase();
+            const o = (((c.dataset && c.dataset.orientation) || (c.getAttribute && c.getAttribute('data-orientation'))) || '').toLowerCase();
             if (o === 'white' || o === 'w') return 'w';
             if (o === 'black' || o === 'b') return 'b';
-            if (c.classList.contains('flipped') || c.classList.contains('orientation-black')) return 'b';
-            if (c.classList.contains('orientation-white')) return 'w';
+            if (c.classList && (c.classList.contains('flipped') || c.classList.contains('orientation-black'))) return 'b';
+            if (c.classList && c.classList.contains('orientation-white')) return 'w';
         }
-        const top = board.querySelector('.coordinates .top') || document.querySelector('.coordinates .top');
-        if (top) {
-            const letters = (top.textContent || '').replace(/[^a-h]/g, '');
-            if (letters.startsWith('a')) return 'w';
-            if (letters.startsWith('h')) return 'b';
+        const coordScopes = [board, board.parentElement, wrap].filter(Boolean);
+        for (const scope of coordScopes) {
+            if (!scope.querySelectorAll) continue;
+            const nodes = scope.querySelectorAll('.coordinates .top, .coordinates .left, coords, [class*="coord"]');
+            for (const n of nodes) {
+                const txt = n.textContent || '';
+                const letters = txt.replace(/[^a-h]/g, '');
+                if (letters === 'abcdefgh') return 'w';
+                if (letters === 'hgfedcba') return 'b';
+                const digits = txt.replace(/[^1-8]/g, '');
+                if (digits === '87654321') return 'w';
+                if (digits === '12345678') return 'b';
+            }
         }
-        const left = board.querySelector('.coordinates .left') || document.querySelector('.coordinates .left');
-        if (left) {
-            const digits = (left.textContent || '').replace(/[^1-8]/g, '');
-            if (digits.startsWith('8')) return 'w';
-            if (digits.startsWith('1')) return 'b';
-        }
+        const docWrap = document.querySelector('.cg-wrap.orientation-black, .cg-wrap.orientation-white');
+        if (docWrap) return docWrap.classList.contains('orientation-black') ? 'b' : 'w';
         return null;
     }
 
@@ -298,10 +312,59 @@
         return (7 - rankIdx) * 8 + file;
     }
 
+    // screen offset (px or %) an element is translated to, from
+    // its inline style or, failing that, its computed matrix.
+    // real chessground sets style="transform: translate(98.6px, 493.3px)".
+    function translateXY(el) {
+        const whole = (el.getAttribute && el.getAttribute('style')) || (el.style && el.style.transform) || '';
+        const tm = whole.match(/translate\(\s*(-?[\d.]+)(%|px)?\s*(?:,\s*(-?[\d.]+)(%|px)?)?\s*\)/);
+        if (tm) return { x: parseFloat(tm[1]), y: tm[3] !== undefined ? parseFloat(tm[3]) : 0, ux: tm[2] || 'px', uy: tm[4] || tm[2] || 'px' };
+        const txm = whole.match(/translateX\(\s*(-?[\d.]+)(%|px)?\s*\)/);
+        const tym = whole.match(/translateY\(\s*(-?[\d.]+)(%|px)?\s*\)/);
+        if (txm || tym) return { x: txm ? parseFloat(txm[1]) : 0, y: tym ? parseFloat(tym[1]) : 0, ux: txm ? (txm[2] || 'px') : 'px', uy: tym ? (tym[2] || 'px') : 'px' };
+        try {
+            const cs = window.getComputedStyle(el).transform || '';
+            const mm = cs.match(/matrix\(([^)]+)\)/);
+            if (mm) {
+                const parts = mm[1].split(',').map(v => parseFloat(v));
+                if (parts.length >= 6 && isFinite(parts[4]) && isFinite(parts[5])) {
+                    return { x: parts[4], y: parts[5], ux: 'px', uy: 'px' };
+                }
+            }
+        } catch (e) { /* non-browser envs — ignore */ }
+        return null;
+    }
+
+    // board-relative (col,row from top-left) for an element, or null:
+    // transform (px/%), left/top %, then the element's rendered rect.
+    function boardXYForEl(el, sqRect) {
+        const unitX = sqRect && sqRect.width > 0 ? sqRect.width / 8 : 0;
+        const unitY = sqRect && sqRect.height > 0 ? sqRect.height / 8 : 0;
+        const tr = translateXY(el);
+        if (tr) {
+            const col = tr.ux === '%' ? Math.round(tr.x / 100) : (unitX ? Math.round(tr.x / unitX) : null);
+            const row = tr.uy === '%' ? Math.round(tr.y / 100) : (unitY ? Math.round(tr.y / unitY) : null);
+            if (col !== null && row !== null) return { col, row };
+        }
+        const left = el.style && el.style.left, top = el.style && el.style.top;
+        if (left && top && left.includes('%') && top.includes('%')) {
+            return { col: Math.round(parseFloat(left) / 12.5), row: Math.round(parseFloat(top) / 12.5) };
+        }
+        if (sqRect && sqRect.width > 0 && el.getBoundingClientRect) {
+            const r = el.getBoundingClientRect();
+            if (r.width > 0) {
+                const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+                const col = Math.floor((cx - sqRect.left) / (sqRect.width / 8));
+                const row = Math.floor((cy - sqRect.top) / (sqRect.height / 8));
+                if (col >= 0 && col < 8 && row >= 0 && row < 8) return { col, row };
+            }
+        }
+        return null;
+    }
+
     // which square is this piece element on? tries, in order:
-    // data-square, an algebraic class token (e2), CSS transform
-    // (translate %, px, translateX/Y), left/top %, and finally
-    // the element's own bounding rect against the board rect.
+    // data-square, an algebraic class token (e2), then positioning
+    // (transform / left-top / rendered rect) via boardXYForEl.
     function squareIndexForEl(el, sqRect, orientation) {
         const ds = el.dataset || {};
         if (ds.square && /^[a-h][1-8]$/.test(ds.square)) {
@@ -316,54 +379,24 @@
                 }
             }
         }
-
-        const styleStr = (el.style && (el.style.transform || el.style.left)) ? `${el.style.transform || ''}` : '';
-        const whole = el.getAttribute ? (el.getAttribute('style') || '') : styleStr;
-        const unit = sqRect && sqRect.width > 0 ? sqRect.width / 8 : 0;
-
-        // transform: translate(x, y) / translateX(x) translateY(y)
-        const tm = whole.match(/translate\(\s*(-?[\d.]+)(%|px)?\s*(?:,\s*(-?[\d.]+)(%|px)?)?\s*\)/);
-        const txm = whole.match(/translateX\(\s*(-?[\d.]+)(%|px)?\s*\)/);
-        const tym = whole.match(/translateY\(\s*(-?[\d.]+)(%|px)?\s*\)/);
-        const toIdx = (v, u) => u === '%' ? Math.round(parseFloat(v) / 100) : (unit ? Math.round(parseFloat(v) / unit) : null);
-        if (tm) {
-            const col = toIdx(tm[1], tm[2]), row = tm[3] !== undefined ? toIdx(tm[3], tm[4]) : 0;
-            if (col !== null && row !== null) return idxFromBoardXY(col, row, orientation);
-        } else if (txm || tym) {
-            const col = txm ? toIdx(txm[1], txm[2]) : 0;
-            const row = tym ? toIdx(tym[1], tym[2]) : 0;
-            if (col !== null && row !== null) return idxFromBoardXY(col, row, orientation);
-        }
-
-        // left/top percentages (chessboard.js style positioning)
-        const left = el.style && el.style.left, top = el.style && el.style.top;
-        if (left && top && left.includes('%') && top.includes('%')) {
-            return idxFromBoardXY(Math.round(parseFloat(left) / 12.5), Math.round(parseFloat(top) / 12.5), orientation);
-        }
-
-        // last resort: where the element actually renders
-        if (sqRect && sqRect.width > 0 && el.getBoundingClientRect) {
-            const r = el.getBoundingClientRect();
-            if (r.width > 0) {
-                const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-                const col = Math.floor((cx - sqRect.left) / (sqRect.width / 8));
-                const row = Math.floor((cy - sqRect.top) / (sqRect.height / 8));
-                if (col >= 0 && col < 8 && row >= 0 && row < 8) return idxFromBoardXY(col, row, orientation);
-            }
-        }
-        return null;
+        const xy = boardXYForEl(el, sqRect);
+        return xy ? idxFromBoardXY(xy.col, xy.row, orientation) : null;
     }
 
     function parseGenericPieces(board, pos) {
         const orientation = getPlayerColor();
-        const inner = board.querySelector('.cg-board');
+        const inner = board.querySelector('cg-board, .cg-board');
         const sqRect = (inner || board).getBoundingClientRect();
         let count = 0;
 
         const consider = (el) => {
             if (el.closest && el.closest('.titan-overlay')) return;
+            // chessground drag clones and fading ghosts sit at the
+            // cursor, not on their square — never read them
+            if (el.classList && (el.classList.contains('dragging') || el.classList.contains('ghost'))) return;
             // skip containers that merely wrap real piece elements
-            if (!el.classList.contains('piece') && el.querySelector && el.querySelector('.piece')) return;
+            if (!el.classList.contains('piece') && el.tagName !== 'PIECE' &&
+                el.querySelector && el.querySelector('piece, .piece')) return;
             const pc = readPiece(el);
             if (!pc) return;
             const idx = squareIndexForEl(el, sqRect, orientation);
@@ -372,7 +405,12 @@
             count++;
         };
 
-        board.querySelectorAll('.piece, [data-square]').forEach(consider);
+        // IMPORTANT (real lichess/chessground DOM): pieces are
+        // <piece class="white pawn"> TAG elements — there is no
+        // "piece" *class* on them. selecting only '.piece' reads
+        // zero pieces on lichess, getFen() returns null forever and
+        // the engine never runs. always include the tag selector.
+        board.querySelectorAll('piece, .piece, [data-square], [data-piece]').forEach(consider);
         if (count === 0) {
             // chessboard.js images carry classes like "piece-4177 white king"
             board.querySelectorAll('img').forEach(img => {
@@ -384,12 +422,17 @@
     }
 
     // --- side-to-move for lichess/generic boards ---
-    // primary: track position changes between polls — the piece
-    // that just landed on a previously-empty square is the mover,
-    // so the turn flips to the other side. this works during
-    // games from any starting point after the first move you see.
-    // probes (FEN textbox on analysis pages, the running clock
-    // on game pages) override the tracker whenever present.
+    // probes, most explicit first:
+    //   1. FEN textbox (analysis pages)
+    //   2. chessground last-move squares (<square class="last-move">):
+    //      the piece standing on a highlighted square just moved, so
+    //      the turn flips — captures included (the old poll-to-poll
+    //      tracker missed captures, which land on occupied squares)
+    //   3. FENs embedded in the page JSON (lichess embeds the whole
+    //      game/analysis tree): matched by exact placement
+    //   4. the running clock (.rclock.active on live game pages)
+    // fallback: diff of successive scans — pieces that newly stand
+    // on changed squares all belong to the side that just moved.
     let prevPosKey = null;
     let prevPosArrRef = new Array(64).fill(null);
     let trackedTurn = 'w';
@@ -402,6 +445,70 @@
             if (m) return m[2];
         }
         return null;
+    }
+
+    function probeLastMoveTurn(pos) {
+        try {
+            const board = findBoard();
+            if (!board) return null;
+            const inner = board.querySelector('cg-board, .cg-board') || board;
+            const sqRect = inner.getBoundingClientRect();
+            const orientation = getPlayerColor();
+            let mover = null;
+            inner.querySelectorAll('square.last-move, .last-move').forEach(sqEl => {
+                const xy = boardXYForEl(sqEl, sqRect);
+                if (!xy) return;
+                const pc = pos[idxFromBoardXY(xy.col, xy.row, orientation)];
+                if (pc) mover = pc === pc.toUpperCase() ? 'w' : 'b';
+            });
+            return mover ? (mover === 'w' ? 'b' : 'w') : null;
+        } catch (e) { return null; }
+    }
+
+    function validPlacement(pl) {
+        const ranks = pl.split('/');
+        if (ranks.length !== 8) return false;
+        return ranks.every(r => {
+            let n = 0;
+            for (const ch of r) {
+                if (ch >= '1' && ch <= '8') n += parseInt(ch, 10);
+                else if ('pnbrqkPNBRQK'.indexOf(ch) >= 0) n++;
+                else return false;
+            }
+            return n === 8;
+        });
+    }
+
+    // lichess ships the full game/analysis tree as FEN strings in
+    // embedded JSON <script>s. cache placement -> turn per URL and
+    // look the current placement up — this nails the side to move
+    // even when lichess loads mid-game with no move history seen.
+    let fenCacheKey = null;
+    let fenTurnByPlacement = null;
+
+    function probeEmbeddedFenTurn(placement) {
+        try {
+            const key = location.pathname + location.search;
+            if (fenCacheKey !== key) {
+                fenCacheKey = key;
+                fenTurnByPlacement = new Map();
+                const re = /([rnbqkpRNBQKP1-8]+\/[rnbqkpRNBQKP1-8\/]+ [wb] (?:-|[KQkq]{1,4}) (?:-|[a-h][36]) \d+ \d+)/g;
+                document.querySelectorAll('script').forEach(sc => {
+                    const txt = sc.textContent || '';
+                    if (txt.length < 20 || txt.length > 4000000) return;
+                    let m;
+                    while ((m = re.exec(txt)) !== null) {
+                        const fen = m[1];
+                        const sp = fen.indexOf(' ');
+                        const pl = fen.substring(0, sp);
+                        if (!fenTurnByPlacement.has(pl) && validPlacement(pl)) {
+                            fenTurnByPlacement.set(pl, fen.charAt(sp + 1));
+                        }
+                    }
+                });
+            }
+            return fenTurnByPlacement.get(placement) || null;
+        } catch (e) { return null; }
     }
 
     function probeClockTurn() {
@@ -425,18 +532,22 @@
         if (prevPosKey === null) {
             trackedTurn = buildPlacement(pos) === 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR' ? 'w' : (trackedTurn || 'w');
         } else if (key !== prevPosKey) {
-            // the mover is the color of any piece that landed on a
-            // square that was empty in the previous scan
-            let mover = null;
+            // every piece that newly stands on a changed square
+            // (was empty, or held the captured piece) is the mover's
+            const movers = {};
             for (let i = 0; i < 64; i++) {
-                if (!prevPosArrRef[i] && pos[i]) mover = pos[i] === pos[i].toUpperCase() ? 'w' : 'b';
+                if (pos[i] && pos[i] !== prevPosArrRef[i]) {
+                    movers[pos[i] === pos[i].toUpperCase() ? 'w' : 'b'] = true;
+                }
             }
-            if (mover) trackedTurn = mover === 'w' ? 'b' : 'w';
+            const keys = Object.keys(movers);
+            if (keys.length === 1) trackedTurn = keys[0] === 'w' ? 'b' : 'w';
         }
         prevPosKey = key;
         prevPosArrRef = pos.slice();
 
-        const probe = probeFenTurn() || probeClockTurn();
+        const probe = probeFenTurn() || probeLastMoveTurn(pos) ||
+            probeEmbeddedFenTurn(buildPlacement(pos)) || probeClockTurn();
         if (probe) trackedTurn = probe;
         return trackedTurn;
     }
@@ -453,11 +564,13 @@
             // the square-N encoding is unambiguous when present.
             const ccCount = parseChessComPieces(board, pos);
             if (ccCount > 0) {
+                T.lastPieceCount = ccCount;
                 T.lastPos = pos.slice();
                 return buildFen(pos, chessComTurn(pos, buildPlacement(pos)));
             }
 
             const count = parseGenericPieces(board, pos);
+            T.lastPieceCount = count;
             if (count === 0) return null;
             T.lastPos = pos.slice();
             return buildFen(pos, genericTurn(pos));
@@ -481,5 +594,22 @@
         return { x, y, w, h };
     }
 
-    window.TitanBoard = { findBoard, getPlayerColor, getBoardRect, getFen, sq2px };
+    // analysis-like pages (lichess /analysis, studies, broadcasts;
+    // chess.com analysis/editor): there is no "my turn" there — the
+    // side to move in the FEN is always the side to analyze, even
+    // when the board is flipped to the other color. content.js uses
+    // this to bypass the live-game turn gating that would otherwise
+    // hide every arrow on lichess analysis.
+    function isAnalysisContext() {
+        try {
+            const host = location.hostname || '';
+            const p = location.pathname || '';
+            if (/(^|\.)lichess1?\.org$/.test(host)) {
+                return /^\/(analysis|study|broadcast|editor|practice|tv)(\/|$)/.test(p);
+            }
+            return /\/(analysis|editor)(\/|$)/.test(p);
+        } catch (e) { return false; }
+    }
+
+    window.TitanBoard = { findBoard, getPlayerColor, getBoardRect, getFen, sq2px, isAnalysisContext };
 })();

@@ -73,12 +73,18 @@
     function ensureOverlay() {
         const board = B.findBoard();
         if (!board) return null;
-        if (overlayContainer && board.contains(overlayContainer)) return overlayContainer;
+        // lichess/chessground may hand us the <cg-board> element
+        // itself — chessground owns that element's children and
+        // re-renders them on every move, so host the overlay in its
+        // parent (.cg-board-wrap, the same box) instead of inside it.
+        let host = board;
+        if (board.tagName === 'CG-BOARD' && board.parentElement) host = board.parentElement;
+        if (overlayContainer && host.contains(overlayContainer)) return overlayContainer;
         overlayContainer = document.createElement('div');
         overlayContainer.className = 'titan-overlay';
         overlayContainer.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:100;';
-        board.style.position = board.style.position || 'relative';
-        board.appendChild(overlayContainer);
+        host.style.position = host.style.position || 'relative';
+        host.appendChild(overlayContainer);
         return overlayContainer;
     }
 

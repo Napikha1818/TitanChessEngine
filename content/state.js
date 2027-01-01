@@ -50,6 +50,7 @@ window.TitanState = {
     multiPvEnabled: true,
     candidates: [],
     lastPos: null,        // last scanned piece array (a8 first), set by board.js
+    lastPieceCount: 0,    // pieces found in the last scan (0 = board unreadable, e.g. lichess DOM change)
 
     // board DOM references (cached to avoid re-querying every 100ms)
     boardElement: null,

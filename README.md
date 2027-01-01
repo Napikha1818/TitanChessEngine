@@ -3,7 +3,7 @@
 Open-source chess analysis extension for [chess.com](https://chess.com) and [lichess.org](https://lichess.org) (plus chessground-based boards).
 Powered by Stockfish WASM — runs entirely in your browser, no server needed.
 
-![Version](https://img.shields.io/badge/version-1.2.0-blue)
+![Version](https://img.shields.io/badge/version-1.2.1-blue)
 ![Manifest V3](https://img.shields.io/badge/manifest-v3-green)
 ![Engine](https://img.shields.io/badge/engine-Stockfish%20WASM-orange)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
@@ -91,7 +91,7 @@ All modules share state through `window.TitanState`. Each module exposes its API
 
 1. **Board Detection** (`board.js`) — Multi-site adapters scrape the board DOM and build a FEN string:
    - **chess.com**: pieces like `.piece.wk.square-51`; side-to-move guessed from last-move highlight squares.
-   - **lichess / chessground**: `.cg-board-wrap` board, pieces read from role/square classes or `transform` positions; orientation from coordinate strips; side-to-move tracked by watching which piece lands on a previously-empty square (overridden by the analysis FEN box / running clock when present).
+   - **lichess / chessground**: `.cg-board-wrap` board containing a `<cg-board>` element; pieces are `<piece class="white pawn">` **tag** elements positioned by `transform: translate(px, py)` (there is no `.piece` class and no square class on lichess — selecting only `.piece` reads zero pieces); orientation from the `.cg-wrap.orientation-*` ancestor or the coordinate strips; side to move from chessground's `last-move` squares, FENs embedded in the page JSON, the analysis FEN box, or the running clock. Analysis/study pages always analyze the side to move, board flipped or not. If lichess's CSP refuses the content-script engine worker, Stockfish automatically falls back to an MV3 offscreen document (`offscreen/engine-host.js`) that runs outside page CSP.
    - **generic**: `data-square`/`data-piece` boards and chessboard.js-style images.
    Castling rights are tracked the same way on every site.
 2. **Monitor Loop** (`content.js`) — Polls the board every 100ms, detects position changes and new games. Only triggers analysis on the player's turn. Clears arrows on opponent's turn. Resets castling tracking on new game.
@@ -221,7 +221,7 @@ The codebase is modular and well-commented. Each file has a block header explain
 ### Things to Watch Out For
 
 - **Site DOM changes** — chess.com and lichess update their markup periodically. Board selectors/parsers in `board.js` may need updating.
-- **Lichess move animations** — While a piece is sliding, its scanned square can be briefly wrong; it settles within a poll or two.
+- **Lichess move animations** — While a piece is sliding, its scanned square can be briefly wrong; it settles within a poll or two. Dragging ghosts (`dragging`/`ghost` clones at the cursor) are skipped.
 - **Trusted Types (lichess)** — The widget DOM is built with `createElement`/`textContent` (never `innerHTML`), which lichess's Trusted Types policy would otherwise reject, leaving the widget invisible.
 - **CSS conflicts** — chess.com's styles are aggressive. Use `!important` in `widget.css` as needed.
 - **Blob Worker** — Don't change the Worker creation pattern in `engine.js`. It's the only way that works in MV3.

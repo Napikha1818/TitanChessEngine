@@ -75,12 +75,17 @@
             const fen = B.getFen(), rect = B.getBoardRect();
             if (!fen || !rect) return;
 
+            // analysis-like pages (lichess /analysis etc.): no
+            // "my turn" concept — always analyze the side to move,
+            // even when the board is flipped to the other color.
+            const analysisCtx = B.isAnalysisContext ? B.isAnalysisContext() : false;
+
             const isStart = fen.includes('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR');
             const wasNotStart = T.previousFen && !T.previousFen.includes('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR');
 
             // new game: starting position appeared after a non-starting position.
             // reset everything and re-attach to the (possibly new) board element.
-            if (isStart && wasNotStart) {
+            if (!analysisCtx && isStart && wasNotStart) {
                 if (T.boardObserver) { T.boardObserver.disconnect(); T.boardObserver = null; }
                 T.boardElement = T.boardCache = T.playerColor = T.myTurnColor = null;
                 T.moveQueue = [];
@@ -102,7 +107,7 @@
 
             const turn = fen.split(' ')[1] || 'w';
             T.myTurnColor = B.getPlayerColor();
-            const isMyTurn = (turn === T.myTurnColor);
+            const isMyTurn = analysisCtx || (turn === T.myTurnColor);
 
             // position changed — new move was made
             if (fen !== T.currentFen) {

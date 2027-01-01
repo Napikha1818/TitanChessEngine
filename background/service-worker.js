@@ -18,6 +18,38 @@ chrome.storage.local.get(['elo', 'arrowMode', 'arrowColor'], (result) => {
     }
 });
 
+// ---- offscreen Stockfish relay ----
+// content/engine.js normally runs Stockfish in a blob Worker it
+// creates itself; on strict-CSP pages (lichess) that can be
+// refused, so it falls back to an MV3 offscreen document
+// (offscreen/engine-host.html) running the same worker in
+// extension context. this service worker creates that document
+// on demand and relays UCI commands / engine lines per tab.
+const ENGINE_HOST_URL = chrome.runtime.getURL('offscreen/engine-host.html');
+let engineDocCreating = null;
+
+async function ensureEngineDocument() {
+    if (!chrome.offscreen) throw new Error('offscreen API unavailable');
+    const contexts = await chrome.runtime.getContexts({
+        contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+        documentUrls: [ENGINE_HOST_URL]
+    });
+    if (contexts.length) return;
+    if (!engineDocCreating) {
+        engineDocCreating = chrome.offscreen.createDocument({
+            url: 'offscreen/engine-host.html',
+            reasons: [chrome.offscreen.Reason.WORKERS],
+            justification: 'Run the local Stockfish WASM worker in extension context so engine arrows work on pages whose CSP blocks workers from content scripts (lichess).'
+        }).finally(() => { engineDocCreating = null; });
+    }
+    await engineDocCreating;
+}
+
+// free the per-tab engine worker when its game tab closes
+chrome.tabs.onRemoved.addListener((tabId) => {
+    chrome.runtime.sendMessage({ target: 'titan-offscreen-engine', kind: 'dispose', tabId }).catch(() => {});
+});
+
 // Message handler
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || typeof msg.type !== 'string') return true;
@@ -63,6 +95,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ success: true });
     } else if (msg.type === 'GET_STATUS') {
         sendResponse({ ready: true, elo: currentElo });
+    } else if (msg.type === 'TITAN_ENGINE_ENSURE') {
+        ensureEngineDocument().catch(err => console.warn('[TitanChess] offscreen engine create failed', err));
+        sendResponse({ success: true });
+    } else if (msg.type === 'TITAN_ENGINE_UCI' && sender.tab) {
+        // relay one UCI line from a content script to the offscreen
+        // engine host, recreating the document first if Chrome
+        // closed it — this is what keeps lichess arrows alive
+        const tabId = sender.tab.id;
+        const data = String(msg.data || '');
+        ensureEngineDocument()
+            .then(() => chrome.runtime.sendMessage({ target: 'titan-offscreen-engine', kind: 'uci', tabId, data }))
+            .catch(() => {});
+        sendResponse({ success: true });
+    } else if (msg.type === 'TITAN_ENGINE_LINE' && Number.isInteger(msg.tabId) && sender.url === ENGINE_HOST_URL) {
+        // engine output from the offscreen host back to its tab
+        chrome.tabs.sendMessage(msg.tabId, { type: 'TITAN_ENGINE_LINE', line: String(msg.line || '') }).catch(() => {});
     }
     
     return true;

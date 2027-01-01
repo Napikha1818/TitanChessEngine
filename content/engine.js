@@ -51,8 +51,11 @@
 //
 // === WHAT NOT TO CHANGE ===
 //
-// - the blob Worker creation in initEngine() — this is the only
-//   pattern that works in MV3 content scripts
+// - the blob Worker creation in initEngine() — the direct pattern
+//   for content scripts. if a page CSP refuses it (lichess), the
+//   offscreen fallback (offscreen/engine-host.js) runs the same
+//   worker in extension context instead; the UCI retry loop is
+//   what detects the failure and switches over
 // - the WASM_BUFFER message handshake — the worker needs the
 //   binary before it can initialize stockfish
 // - the uci retry loop — stockfish sometimes needs a few pokes
@@ -167,13 +170,147 @@
         analyzeWatchdog = null;
     }
 
+    // ---- engine transport --------------------------------------------
+    // Stockfish runs in a blob Worker created from the content
+    // script. Most sites allow that, but strict-CSP pages (lichess)
+    // may refuse worker creation / WASM from a page-adjacent
+    // context — the arrows then never appear even though the board
+    // reads fine. If the direct worker fails to reach `uciok`, we
+    // fall back to an MV3 offscreen document (see
+    // offscreen/engine-host.js + background/service-worker.js)
+    // which runs the identical worker in extension context, fully
+    // outside page CSP. Lines are relayed per-tab:
+    //   content -> background -> offscreen (UCI commands)
+    //   offscreen -> background -> tab     (engine output)
+    //
+    // T.stockfishWorker is a small transport object exposing
+    // postMessage(), so every existing call site (setElo, analyze,
+    // watchdog, content.js ucinewgame) works unchanged either way.
+
+    let engineTransport = null; // { mode: 'direct'|'offscreen', worker, postMessage }
+    let offscreenStarted = false;
+    let uciRetryTimer = null;
+
+    function handleEngineLine(line) {
+        if (line === 'uciok') {
+            T.engineReady = true;
+            // default: limit strength. setElo() will override this
+            // to false for mode 3000 (unlimited full power).
+            T.stockfishWorker.postMessage('setoption name UCI_LimitStrength value true');
+            // allocate hash table for position caching (16MB default,
+            // setElo() bumps to 32MB for mode 3000).
+            T.stockfishWorker.postMessage('setoption name Hash value 16');
+            setElo(T.currentElo);
+            if (window.TitanWidget) window.TitanWidget.updateStatus(true);
+        } else if (line.startsWith('info depth')) {
+            handleInfoLine(line);
+        } else if (line.startsWith('bestmove')) {
+            if (ignoreNextBestmove > 0) {
+                // this bestmove is from a 'stop' command — discard it
+                ignoreNextBestmove--;
+                return;
+            }
+            const match = line.match(/bestmove ([a-h][1-8][a-h][1-8])/);
+            if (match) showMove(match[1]);
+            // final eval push (the last info line may have been throttled)
+            if (window.TitanWidget && window.TitanWidget.updateEvalDisplay) window.TitanWidget.updateEvalDisplay();
+            if (window.TitanDraw && window.TitanDraw.updateEvalBar) window.TitanDraw.updateEvalBar();
+            T.analyzing = false;
+            clearAnalyzeWatchdog();
+        }
+    }
+
+    function notifyEngineFailed(text) {
+        if (!window.TitanWidget) return;
+        window.TitanWidget.updateStatus(false);
+        if (text) window.TitanWidget.showStatusNotification(text);
+    }
+
+    // stockfish needs a few 'uci' pokes before it responds.
+    // retry every 500ms, up to 20 times (10 seconds); on timeout
+    // the caller decides what failure means (direct -> offscreen).
+    function startUciRetry(onTimeout) {
+        clearInterval(uciRetryTimer);
+        let uciRetries = 0;
+        uciRetryTimer = setInterval(() => {
+            if (T.engineReady) { clearInterval(uciRetryTimer); uciRetryTimer = null; return; }
+            if (uciRetries > 20) {
+                clearInterval(uciRetryTimer); uciRetryTimer = null;
+                console.error('[TitanChess] engine failed to respond after 20 retries');
+                onTimeout();
+                return;
+            }
+            engineTransport.postMessage('uci');
+            uciRetries++;
+        }, 500);
+    }
+
+    function fallbackToOffscreen(reason) {
+        if (offscreenStarted) { notifyEngineFailed('ENGINE: FAILED TO START'); return; }
+        offscreenStarted = true;
+        console.warn('[TitanChess] direct engine unavailable (' + reason + '), falling back to offscreen engine');
+        clearInterval(uciRetryTimer); uciRetryTimer = null;
+        try { if (engineTransport.worker) engineTransport.worker.terminate(); } catch (e) {}
+        engineTransport.mode = 'offscreen';
+        engineTransport.worker = null;
+        T.engineReady = false;
+        chrome.runtime.onMessage.addListener((msg) => {
+            if (msg && msg.type === 'TITAN_ENGINE_LINE' && typeof msg.line === 'string') {
+                handleEngineLine(msg.line);
+            }
+        });
+        try {
+            const p = chrome.runtime.sendMessage({ type: 'TITAN_ENGINE_ENSURE' });
+            if (p && p.catch) p.catch(() => {});
+        } catch (e) {}
+        startUciRetry(() => notifyEngineFailed('ENGINE: FAILED TO START'));
+    }
+
+    function handleEngineError(err) {
+        console.error('[TitanChess] engine error', err);
+        T.analyzing = false;
+        clearAnalyzeWatchdog();
+        if (engineTransport && engineTransport.mode === 'offscreen') {
+            // the offscreen host recreates its per-tab worker itself
+            T.engineReady = false;
+            return;
+        }
+        if (!T.engineReady) { fallbackToOffscreen('worker error during startup'); return; }
+        notifyEngineFailed(null);
+        // attempt auto-restart after worker crash
+        try { if (engineTransport.worker) engineTransport.worker.terminate(); } catch (e) {}
+        engineTransport.worker = null;
+        T.stockfishWorker = null;
+        T.engineReady = false;
+        console.warn('[TitanChess] attempting engine restart in 2s...');
+        setTimeout(() => initEngine(), 2000);
+    }
+
     // boot up stockfish. fetches the JS and WASM files from the
     // extension bundle, wraps them in a Blob Worker, and waits
-    // for 'uciok'. the retry loop is needed because the WASM
-    // init is async and stockfish might not be ready immediately.
+    // for 'uciok'. if the page refuses the direct worker, falls
+    // back to the offscreen engine automatically (see above).
     function initEngine() {
         if (T.stockfishWorker) return;
         try {
+            if (!engineTransport) {
+                engineTransport = {
+                    mode: 'direct',
+                    worker: null,
+                    postMessage(data, transfer) {
+                        try {
+                            if (this.mode === 'direct') {
+                                if (this.worker) this.worker.postMessage(data, transfer);
+                            } else {
+                                const p = chrome.runtime.sendMessage({ type: 'TITAN_ENGINE_UCI', data: String(data) });
+                                if (p && p.catch) p.catch(() => {});
+                            }
+                        } catch (e) { console.error('[TitanChess] engine send failed', e); }
+                    }
+                };
+            }
+            T.stockfishWorker = engineTransport;
+
             const wasmUrl = chrome.runtime.getURL('engine/stockfish.wasm');
             const jsUrl = chrome.runtime.getURL('engine/stockfish.js');
 
@@ -213,85 +350,33 @@
                     }
                 `;
                 const blob = new Blob([workerCode], { type: 'application/javascript' });
-                T.stockfishWorker = new Worker(URL.createObjectURL(blob));
-
-                T.stockfishWorker.onmessage = (e) => {
-                    const line = e.data;
-                    if (typeof line !== 'string') return;
-
-                    if (line === 'uciok') {
-                        T.engineReady = true;
-                        // default: limit strength. setElo() will override this
-                        // to false for mode 3000 (unlimited full power).
-                        T.stockfishWorker.postMessage('setoption name UCI_LimitStrength value true');
-                        // allocate hash table for position caching (16MB default,
-                        // setElo() bumps to 32MB for mode 3000).
-                        T.stockfishWorker.postMessage('setoption name Hash value 16');
-                        setElo(T.currentElo);
-                        if (window.TitanWidget) window.TitanWidget.updateStatus(true);
-                    } else if (line.startsWith('info depth')) {
-                        handleInfoLine(line);
-                    } else if (line.startsWith('bestmove')) {
-                        if (ignoreNextBestmove > 0) {
-                            // this bestmove is from a 'stop' command — discard it
-                            ignoreNextBestmove--;
-                            return;
-                        }
-                        const match = line.match(/bestmove ([a-h][1-8][a-h][1-8])/);
-                        if (match) showMove(match[1]);
-                        // final eval push (the last info line may have been throttled)
-                        if (window.TitanWidget && window.TitanWidget.updateEvalDisplay) window.TitanWidget.updateEvalDisplay();
-                        if (window.TitanDraw && window.TitanDraw.updateEvalBar) window.TitanDraw.updateEvalBar();
-                        T.analyzing = false;
-                        clearAnalyzeWatchdog();
-                    }
+                let worker;
+                try {
+                    worker = new Worker(URL.createObjectURL(blob));
+                } catch (e) {
+                    // page CSP refused worker creation — offscreen path
+                    console.error('[TitanChess] direct Worker creation refused', e);
+                    fallbackToOffscreen('worker creation refused');
+                    return;
+                }
+                engineTransport.mode = 'direct';
+                engineTransport.worker = worker;
+                worker.onmessage = (e) => {
+                    if (typeof e.data === 'string') handleEngineLine(e.data);
                 };
-
-                T.stockfishWorker.onerror = (err) => {
-                    console.error('[TitanChess] engine error', err);
-                    T.analyzing = false;
-                    clearAnalyzeWatchdog();
-                    if (window.TitanWidget) window.TitanWidget.updateStatus(false);
-                    // attempt auto-restart after worker crash
-                    T.stockfishWorker = null;
-                    T.engineReady = false;
-                    console.warn('[TitanChess] attempting engine restart in 2s...');
-                    setTimeout(() => initEngine(), 2000);
-                };
+                worker.onerror = (err) => handleEngineError(err);
 
                 // send the WASM binary to the worker (transferable for speed)
-                T.stockfishWorker.postMessage({ type: 'WASM_BUFFER', buffer: wasmBuffer }, [wasmBuffer]);
+                worker.postMessage({ type: 'WASM_BUFFER', buffer: wasmBuffer }, [wasmBuffer]);
 
-                // stockfish needs a few 'uci' pokes before it responds.
-                // we retry every 500ms, up to 20 times (10 seconds).
-                let uciRetries = 0;
-                const uciInterval = setInterval(() => {
-                    if (T.engineReady) { clearInterval(uciInterval); return; }
-                    if (uciRetries > 20) {
-                        clearInterval(uciInterval);
-                        console.error('[TitanChess] engine failed to respond after 20 retries');
-                        if (window.TitanWidget) {
-                            window.TitanWidget.updateStatus(false);
-                            window.TitanWidget.showStatusNotification('ENGINE: FAILED TO START');
-                        }
-                        return;
-                    }
-                    T.stockfishWorker.postMessage('uci');
-                    uciRetries++;
-                }, 500);
+                startUciRetry(() => fallbackToOffscreen('no uciok from direct worker'));
             }).catch(err => {
                 console.error('[TitanChess] failed to fetch engine files', err);
-                if (window.TitanWidget) {
-                    window.TitanWidget.updateStatus(false);
-                    window.TitanWidget.showStatusNotification('ENGINE: LOAD FAILED');
-                }
+                fallbackToOffscreen('engine file load failed');
             });
         } catch (err) {
             console.error('[TitanChess] engine init failed', err);
-            if (window.TitanWidget) {
-                window.TitanWidget.updateStatus(false);
-                window.TitanWidget.showStatusNotification('ENGINE: INIT ERROR');
-            }
+            fallbackToOffscreen('init error');
         }
     }
 
