@@ -58,7 +58,7 @@
     // don't apply to document.body — chess.com will override it.
     function applyTheme(theme) {
         const widget = document.getElementById('titan-widget');
-        if (widget) widget.setAttribute('data-theme', theme || 'dark');
+        if (widget) widget.setAttribute('data-theme', theme || 'gold');
     }
 
     // reflect T.evalBarEnabled on every eval control (toggle cards,
@@ -74,6 +74,8 @@
         if (toolIcon) toolIcon.classList.toggle('active', enabled);
         const live = widget.querySelector('#eval-live');
         if (live) live.classList.toggle('disabled', !enabled);
+        const evalChip = widget.querySelector('#engine-chip-eval-value');
+        if (evalChip) evalChip.textContent = enabled ? 'ON' : 'OFF';
     }
 
     // reflect T.multiPvEnabled on the MultiPV toggle cards
@@ -83,6 +85,8 @@
         widget.querySelectorAll('.multi-toggle-card').forEach(c => {
             c.classList.toggle('active', c.dataset.multi === String(enabled));
         });
+        const topChip = widget.querySelector('#engine-chip-top3-value');
+        if (topChip) topChip.textContent = enabled ? 'ON' : 'OFF';
     }
 
     // single entry point for the top-moves (MultiPV) toggle.
@@ -138,6 +142,7 @@
 
         const widget = document.createElement('div');
         widget.id = 'titan-widget';
+        widget.setAttribute('data-theme', 'gold'); // default; saved theme overrides on load
         widget.appendChild(buildWidgetDom());
         document.body.appendChild(widget);
         makeWidgetDraggable();
@@ -160,10 +165,12 @@
         if (opts.text !== undefined) el.textContent = opts.text;
         if (opts.style) el.style.cssText = opts.style;
         if (opts.attrs) for (const k in opts.attrs) el.setAttribute(k, opts.attrs[k]);
-        (children || []).forEach(c => {
+        const appendChild = (c) => {
             if (c === null || c === undefined) return;
+            if (Array.isArray(c)) { c.forEach(appendChild); return; }
             el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
-        });
+        };
+        (children || []).forEach(appendChild);
         return el;
     }
 
@@ -260,24 +267,33 @@
             ]),
             h('div', { cls: 'top-moves' }, [
                 h('div', { cls: 'section-label', text: 'TOP MOVES' }),
-                h('div', { cls: 'top-move-row empty' }, [
-                    h('span', { cls: 'top-move-dot rank-1' }),
-                    h('span', { cls: 'top-move-text', text: '—' }),
-                    h('span', { cls: 'top-move-pct', text: '' })
-                ]),
-                h('div', { cls: 'top-move-row empty' }, [
-                    h('span', { cls: 'top-move-dot rank-2' }),
-                    h('span', { cls: 'top-move-text', text: '—' }),
-                    h('span', { cls: 'top-move-pct', text: '' })
-                ]),
-                h('div', { cls: 'top-move-row empty' }, [
-                    h('span', { cls: 'top-move-dot rank-3' }),
-                    h('span', { cls: 'top-move-text', text: '—' }),
-                    h('span', { cls: 'top-move-pct', text: '' })
-                ])
+                [1, 2, 3].map(rank => h('div', { cls: 'top-move-row empty' }, [
+                    h('div', { cls: 'top-move-main' }, [
+                        h('span', { cls: 'top-move-dot rank-' + rank }),
+                        h('span', { cls: 'top-move-text', text: '—' }),
+                        h('span', { cls: 'top-move-pct', text: '' })
+                    ]),
+                    h('div', { cls: 'top-move-bar' }, [
+                        h('div', { cls: 'top-move-bar-fill rank-' + rank })
+                    ])
+                ]))
             ]),
             h('div', { cls: 'engine-active-pill', id: 'engine-active-pill', text: 'STOCKFISH ACTIVE' }),
-            h('div', { cls: 'engine-status-line', id: 'engine-status-line', text: 'Connected · live arrows' })
+            h('div', { cls: 'engine-status-line', id: 'engine-status-line', text: 'Connected · live arrows' }),
+            h('div', { cls: 'engine-chips' }, [
+                h('div', { cls: 'engine-chip' }, [
+                    h('span', { cls: 'engine-chip-label', text: 'ENGINE' }),
+                    h('span', { cls: 'engine-chip-value', text: 'LOCAL' })
+                ]),
+                h('div', { cls: 'engine-chip' }, [
+                    h('span', { cls: 'engine-chip-label', text: 'EVAL BAR' }),
+                    h('span', { cls: 'engine-chip-value', id: 'engine-chip-eval-value', text: 'ON' })
+                ]),
+                h('div', { cls: 'engine-chip' }, [
+                    h('span', { cls: 'engine-chip-label', text: 'TOP MOVES' }),
+                    h('span', { cls: 'engine-chip-value', id: 'engine-chip-top3-value', text: 'ON' })
+                ])
+            ])
         ]);
 
         const infoPanel = h('div', { cls: 'tab-content', style: 'display:none;', attrs: { 'data-content': 'info' } }, [
@@ -466,8 +482,14 @@
                 rafId = requestAnimationFrame(() => {
                     rafId = null;
                     if (!isDragging) return;
-                    widget.style.left = (startLeft + pendingX - startX) + 'px';
-                    widget.style.top = (startTop + pendingY - startY) + 'px';
+                    // clamp inside the viewport so the widget can
+                    // never be dragged (and lost) off-screen
+                    const maxLeft = Math.max(4, window.innerWidth - 90);
+                    const maxTop = Math.max(4, window.innerHeight - 70);
+                    const newLeft = Math.max(4, Math.min(startLeft + pendingX - startX, maxLeft));
+                    const newTop = Math.max(4, Math.min(startTop + pendingY - startY, maxTop));
+                    widget.style.left = newLeft + 'px';
+                    widget.style.top = newTop + 'px';
                     widget.style.right = 'auto';
                 });
             }
@@ -860,7 +882,7 @@
             if (D.updateEvalBar) D.updateEvalBar();
 
             // restore theme (default: dark)
-            const theme = result.theme || 'dark';
+            const theme = result.theme || 'gold';
             applyTheme(theme);
             const themeOpt = widget.querySelector(`.theme-option[data-theme="${theme}"]`);
             if (themeOpt) { widget.querySelectorAll('.theme-option').forEach(o => o.classList.remove('active')); themeOpt.classList.add('active'); }
@@ -1009,6 +1031,8 @@
             row.classList.toggle('empty', !a);
             if (textEl) textEl.textContent = a ? `${a.move.substring(0, 2).toUpperCase()} → ${a.move.substring(2, 4).toUpperCase()}` : '—';
             if (pctEl) pctEl.textContent = a && a.pct !== null && a.pct !== undefined ? a.pct + '%' : '';
+            const fillEl = row.querySelector('.top-move-bar-fill');
+            if (fillEl) fillEl.style.width = (a && a.pct !== null && a.pct !== undefined) ? a.pct + '%' : '0%';
         });
 
         const badge = arrows[0] && arrows[0].destBadge;

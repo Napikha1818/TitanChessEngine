@@ -432,13 +432,24 @@
         T.stockfishWorker.postMessage(goCmd);
     }
 
-    // player-relative centipawns for a candidate score
-    // (candidate values are stored White-relative).
-    function playerCpOf(kind, whiteValue) {
+    // player-relative score (candidate values are stored White-relative).
+    function playerScoreOf(kind, whiteValue) {
         const playerWhite = (T.myTurnColor || (T.currentFen || '').split(' ')[1] || 'w') === 'w';
-        let v = kind === 'mate' ? (whiteValue > 0 ? 1500 : -1500)
-                                : Math.max(-1500, Math.min(1500, whiteValue));
-        return playerWhite ? v : -v;
+        return playerWhite ? whiteValue : -whiteValue;
+    }
+
+    // centipawns for the percentage-share softmax. Deliberately NOT
+    // hard-clamped like a raw eval: mate scores convert to
+    // 1600 - 25*plies-to-mate so mate-in-2 still outranks mate-in-5,
+    // and cp is clamped at +-900 so a crush (-15.0) doesn't flatten
+    // every candidate to an identical share (the old 33/33/33 bug).
+    function candidateShareCp(cand) {
+        const v = playerScoreOf(cand.kind, cand.value);
+        if (cand.kind === 'mate') {
+            const plies = Math.min(Math.abs(v), 24);
+            return (v > 0 ? 1 : -1) * (1600 - 25 * plies);
+        }
+        return Math.max(-900, Math.min(900, v));
     }
 
     // destination badge for the top move, chess.com-style tiers by
@@ -448,7 +459,7 @@
     function buildDestBadge() {
         const s = T.evalScore;
         if (!s) return null;
-        const v = playerCpOf(s.kind, s.value);
+        const v = playerScoreOf(s.kind, s.value);
         if (s.kind === 'mate') {
             return v > 0
                 ? { icon: '!!', tier: 'brilliant', text: 'M' + Math.abs(s.value) }
@@ -464,7 +475,7 @@
 
     // build the arrow list for a bestmove: the best move first
     // (user's arrow color), then MultiPV runners-up in amber/red
-    // with percentage shares (softmax over their evals, temp 120cp).
+    // with percentage shares (softmax over their evals, temp 90cp).
     function buildMoveList(bestMove) {
         const list = [{ move: bestMove }];
         if (T.multiPvEnabled && T.candidates.length) {
@@ -481,12 +492,12 @@
 
             const cps = list.map(a => {
                 const c = a.cand || byKey[a.move.substring(0, 4)];
-                return c ? playerCpOf(c.kind, c.value) : null;
+                return c ? candidateShareCp(c) : null;
             });
             const known = cps.filter(v => v !== null);
             if (known.length) {
                 const fallback = known.reduce((s, v) => s + v, 0) / known.length;
-                const exps = cps.map(v => Math.exp((v === null ? fallback : v) / 120));
+                const exps = cps.map(v => Math.exp((v === null ? fallback : v) / 90));
                 const sum = exps.reduce((s, v) => s + v, 0) || 1;
                 list.forEach((a, i) => {
                     const pct = Math.round(100 * exps[i] / sum);
