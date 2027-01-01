@@ -75,6 +75,19 @@
             const fen = B.getFen(), rect = B.getBoardRect();
             if (!fen || !rect) return;
 
+            // SPA navigation (lichess puzzle -> next puzzle, game ->
+            // analysis) replaces the board element under us: rebind
+            // the rect observer to the live board so cache
+            // invalidation keeps tracking the right subtree
+            const liveBoard = B.findBoard();
+            if (liveBoard && liveBoard !== T.observedBoard) {
+                if (T.boardObserver) { T.boardObserver.disconnect(); T.boardObserver = null; }
+                T.observedBoard = liveBoard;
+                T.boardCache = null;
+                T.boardObserver = new MutationObserver(() => { T.boardCache = null; });
+                T.boardObserver.observe(liveBoard, { childList: true, subtree: true });
+            }
+
             // analysis-like pages (lichess /analysis etc.): no
             // "my turn" concept — always analyze the side to move,
             // even when the board is flipped to the other color.
@@ -162,6 +175,7 @@
         // so we can invalidate the cached bounding rect
         const board = B.findBoard();
         if (board) {
+            T.observedBoard = board;
             T.boardObserver = new MutationObserver(() => { T.boardCache = null; });
             T.boardObserver.observe(board, { childList: true, subtree: true });
         }

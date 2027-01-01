@@ -153,6 +153,7 @@
             : 15000 + Math.max(0, cfg.depth - 10) * 1500;
         analyzeWatchdog = setTimeout(() => {
             if (T.analyzing) {
+                setAnalyzingUi(false);
                 console.warn(`[TitanChess] analysis stuck for >${timeout/1000}s, force-resetting`);
                 T.analyzing = false;
                 if (T.stockfishWorker) {
@@ -168,6 +169,14 @@
     function clearAnalyzeWatchdog() {
         clearTimeout(analyzeWatchdog);
         analyzeWatchdog = null;
+    }
+
+    // widget pill feedback: pulse while a search is running so the
+    // user can tell "thinking" from "stale arrows"
+    function setAnalyzingUi(active) {
+        if (window.TitanWidget && window.TitanWidget.setAnalyzing) {
+            window.TitanWidget.setAnalyzing(active);
+        }
     }
 
     // ---- engine transport --------------------------------------------
@@ -217,6 +226,7 @@
             if (window.TitanDraw && window.TitanDraw.updateEvalBar) window.TitanDraw.updateEvalBar();
             T.analyzing = false;
             clearAnalyzeWatchdog();
+            setAnalyzingUi(false);
         }
     }
 
@@ -269,6 +279,7 @@
     function handleEngineError(err) {
         console.error('[TitanChess] engine error', err);
         T.analyzing = false;
+        setAnalyzingUi(false);
         clearAnalyzeWatchdog();
         if (engineTransport && engineTransport.mode === 'offscreen') {
             // the offscreen host recreates its per-tab worker itself
@@ -500,6 +511,7 @@
             T.arrows = [];
         }
         T.analyzing = true;
+        setAnalyzingUi(true);
         startAnalyzeWatchdog();
         const configTable = T.combatMode ? COMBAT_CONFIG : ELO_CONFIG;
         const cfg = configTable[T.currentElo] || configTable['1000'];
@@ -832,6 +844,7 @@
             T.arrows = [];
         }
         T.analyzing = true;
+        setAnalyzingUi(true);
         startAnalyzeWatchdog();
         const configTable = T.combatMode ? COMBAT_CONFIG : ELO_CONFIG;
         const cfg = configTable[T.currentElo] || configTable['1000'];

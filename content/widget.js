@@ -119,9 +119,11 @@
         const sub = widget.querySelector('.engine-local-sub');
         if (sub) sub.textContent = enabled ? 'HUMAN-LIKE MOVES' : 'LOCAL · WASM ENGINE';
         const pill = widget.querySelector('#engine-active-pill');
-        if (pill && pill.textContent !== 'ENGINE OFFLINE') {
+        if (pill && pill.textContent !== 'ENGINE OFFLINE' && !pill.classList.contains('thinking')) {
             pill.textContent = enabled ? 'MAIA ACTIVE' : 'STOCKFISH ACTIVE';
         }
+        const topLabel = widget.querySelector('.top-moves .section-label');
+        if (topLabel) topLabel.textContent = enabled ? 'HUMAN MOVES' : 'TOP MOVES';
     }
 
     // single entry point for the Maia human-moves mode: shallow
@@ -172,6 +174,7 @@
 
         const widget = document.createElement('div');
         widget.id = 'titan-widget';
+        widget.setAttribute('aria-label', 'Titan Chess panel');
         widget.setAttribute('data-theme', 'gold'); // default; saved theme overrides on load
         widget.appendChild(buildWidgetDom());
         document.body.appendChild(widget);
@@ -194,6 +197,8 @@
         widget.querySelectorAll(selector).forEach(el => {
             el.setAttribute('role', 'button');
             el.setAttribute('tabindex', '0');
+            const lbl = el.getAttribute('title') || (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 48);
+            if (lbl) el.setAttribute('aria-label', lbl);
         });
         widget.addEventListener('keydown', (e) => {
             if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -1067,6 +1072,23 @@
         });
     }
 
+    // pulsing "thinking" state on the engine pill while Stockfish
+    // searches — restores the connected/offline label afterwards
+    function setAnalyzing(active) {
+        const widget = document.getElementById('titan-widget');
+        if (!widget) return;
+        const pill = widget.querySelector('#engine-active-pill');
+        if (!pill) return;
+        pill.classList.toggle('thinking', !!active);
+        if (pill.classList.contains('offline')) {
+            pill.textContent = 'ENGINE OFFLINE';
+        } else if (active) {
+            pill.textContent = T.maiaMode ? 'MAIA THINKING…' : 'ANALYZING…';
+        } else {
+            pill.textContent = T.maiaMode ? 'MAIA ACTIVE' : 'STOCKFISH ACTIVE';
+        }
+    }
+
     // update the status dot (green = connected, red = disconnected).
     // called by engine.js when stockfish sends 'uciok' or errors out.
     function updateStatus(connected) {
@@ -1225,8 +1247,8 @@
         if (textEl) {
             if (!badge) textEl.textContent = 'No suggestion yet';
             else {
-                const label = { brilliant: 'Brilliant', great: 'Great', best: 'Best', neutral: 'Best move' }[badge.tier] || 'Best move';
-                textEl.textContent = `${label} · ${badge.text}`;
+                const label = { brilliant: 'Brilliant', great: 'Great', best: 'Best' }[badge.tier];
+                textEl.textContent = label ? `${label} · ${badge.text}` : badge.text;
             }
         }
     }
@@ -1235,6 +1257,6 @@
     window.TitanWidget = {
         createFloatingWidget, updateStatus, showStatusNotification,
         updateInfoDisplay, updateQueueDisplay, updateEvalDisplay, syncEvalUi, updateMoveDisplay,
-        syncMaiaUi, setMaiaEnabled
+        syncMaiaUi, setMaiaEnabled, setAnalyzing
     };
 })();

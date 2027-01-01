@@ -206,6 +206,13 @@ Stockfish WASM in the browser is inherently weaker than desktop Stockfish due to
 - Limited hash table (32MB max vs 1GB+ on desktop)
 - ~50-70% of native C++ calculation speed
 
+## Troubleshooting
+
+- **Arrows don't appear on a page** — reload the extension at `chrome://extensions` (needed after updates that change permissions/files), then refresh the game tab. On lichess, open DevTools Console and look for `[TitanChess]` lines: `direct engine unavailable ... falling back to offscreen engine` is normal on strict-CSP pages and the offscreen engine should still produce arrows moments later.
+- **Widget missing entirely** — the content script may have injected before the page was ready; it retries automatically, but a hard refresh always fixes a stuck tab.
+- **Arrows missing on lichess puzzles** — by design they appear on *your* turn only (like lichess's own hint) and clear while the puzzle opponent replies.
+- **Board unreadable after a site update** — chess.com/lichess periodically change their markup. The widget status pill shows OFFLINE only for engine failures; board-read failures show as a persistent "No suggestion yet". Please report the site + page type (live game / analysis / puzzle) so the adapter in `board.js` can be updated.
+
 ## Contributing
 
 The codebase is modular and well-commented. Each file has a block header explaining what it does, what's safe to change, and what you should leave alone.

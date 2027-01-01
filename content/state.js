@@ -59,6 +59,7 @@ window.TitanState = {
 
     // board DOM references (cached to avoid re-querying every 100ms)
     boardElement: null,
+    observedBoard: null,   // board element the MutationObserver is currently bound to
     boardCache: null,      // { board: DOMElement, rect: {x,y,width,height,orientation} }
     playerColor: null,     // 'w' or 'b'
 

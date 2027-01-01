@@ -183,6 +183,12 @@
         line.setAttribute('marker-end', `url(#${markerId})`);
         line.style.strokeDasharray = drawnLen;
         line.style.setProperty('--titan-len', drawnLen);
+        // constant draw speed in board units/sec: long diagonal
+        // arrows sweep at the same pace as short pawn pushes
+        // instead of the fixed CSS duration whipping them across
+        const drawDur = Math.max(0.22, Math.min(0.65, drawnLen / 1100));
+        line.style.animationDuration = drawDur.toFixed(3) + 's';
+        polygon.style.animationDelay = (drawDur * 0.55).toFixed(3) + 's';
         svg.appendChild(line);
 
         return svg;

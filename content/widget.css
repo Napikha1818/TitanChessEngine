@@ -1725,3 +1725,28 @@
         animation-delay: 0ms !important;
     }
 }
+
+/* ==================== POLISH: ANALYZING + SKELETONS ==================== */
+/* engine pill pulses while a search is running */
+#engine-active-pill.thinking {
+    animation: titanThinkPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes titanThinkPulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.55; }
+}
+
+/* empty top-move slots read as loading skeletons, not dead rows */
+.top-move-row.empty {
+    opacity: 0.5;
+}
+
+.top-move-row.empty .top-move-dot {
+    animation: titanThinkPulse 1.6s ease-in-out infinite;
+}
+
+/* touch dragging the panel by its header should not scroll the page */
+.widget-header {
+    touch-action: none;
+}
