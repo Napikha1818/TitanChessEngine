@@ -198,12 +198,25 @@
         Eng.initEngine();
     });
 
-    // wait for chess.com to finish rendering before we inject.
+    // wait for the host site to finish rendering before we inject.
     // 1 second is enough for most connections; on very slow pages
     // the monitor loop will just return early until the board appears.
+    // the widget retry guards against SPA pages (lichess) where the
+    // first injection attempt can land before <body> is usable or
+    // throw — without it the widget would silently never appear.
+    function ensureWidget() {
+        if (document.getElementById('titan-widget')) return;
+        try {
+            W.createFloatingWidget();
+        } catch (err) {
+            console.error('[TitanChess] widget creation failed', err);
+        }
+    }
+
     setTimeout(() => {
         D.initCanvas();
-        W.createFloatingWidget();
+        ensureWidget();
         setup();
+        setTimeout(ensureWidget, 2500);
     }, 1000);
 })();

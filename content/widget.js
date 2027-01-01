@@ -12,8 +12,9 @@
 //   - drag-to-move, minimize, hide
 //   - settings persistence via chrome.storage
 //
-// the widget is injected as a raw HTML string (no framework).
-// chess.com's CSS is aggressive, so we load our own stylesheet
+// the widget DOM is built with createElement (no innerHTML —
+// lichess enforces Trusted Types and would reject it).
+// host pages' CSS can be aggressive, so we load our own stylesheet
 // and use !important liberally in widget.css to fight back.
 //
 // === ADDING A NEW TAB ===
@@ -87,8 +88,9 @@
     }
 
     // build and inject the entire widget into the page.
-    // this is one big HTML template — not pretty, but it works
-    // and avoids any build tooling or framework dependency.
+    // built node-by-node (buildWidgetDom) instead of an innerHTML
+    // template so it also works on Trusted-Types-enforcing sites
+    // like lichess.
     //
     // the structure:
     //   #titan-widget
@@ -110,195 +112,264 @@
 
         const widget = document.createElement('div');
         widget.id = 'titan-widget';
-        widget.innerHTML = `
-            <div class="widget-status connected" id="widget-status-dot"></div>
-            <div class="widget-header">
-                <div class="widget-title">TITAN CHESS</div>
-                <button class="widget-minimize" title="Minimize">−</button>
-            </div>
-            <div class="widget-body">
-                <div class="widget-tabs">
-                    <div class="widget-tab active" data-tab="engine">ENGINE</div>
-                    <div class="widget-tab" data-tab="info">INFO</div>
-                    <div class="widget-tab" data-tab="style">STYLE</div>
-                    <div class="widget-tab" data-tab="arrow">ARROW</div>
-                    <div class="widget-tab" data-tab="eval">EVAL</div>
-                </div>
-                <div class="widget-icons">
-                    <div class="widget-icon active" data-icon="engine" title="Engine">⚙️</div>
-                    <div class="widget-icon" data-icon="info" title="Info">ℹ️</div>
-                    <div class="widget-icon" data-icon="style" title="Style">🎨</div>
-                    <div class="widget-icon" data-icon="arrow" title="Arrow">➜</div>
-                    <div class="widget-icon" data-icon="eval" title="Eval">📊</div>
-                </div>
-                <div class="tab-content-container">
-                    <!-- ENGINE tab: mode buttons, elo slider, action buttons -->
-                    <div class="tab-content active" data-content="engine">
-                        <div class="widget-modes">
-                            <div class="mode-btn threat">THREAT</div>
-                            <div class="mode-btn account active">ACCOUNT</div>
-                            <div class="mode-btn combat">COMBAT</div>
-                        </div>
-                        <div class="widget-elo">
-                            <div class="elo-slider">
-                                <div class="elo-arrow" data-action="first">«</div>
-                                <div class="elo-arrow" data-action="prev">‹</div>
-                                <div class="elo-display">
-                                    <div class="elo-value" id="elo-value">1000</div>
-                                    <div class="elo-label" id="elo-label">BRONZE</div>
-                                </div>
-                                <div class="elo-arrow" data-action="next">›</div>
-                                <div class="elo-arrow" data-action="last">»</div>
-                            </div>
-                            <div class="elo-advanced">
-                                <button class="advanced-btn" id="advanced-btn">ADVANCED</button>
-                            </div>
-                        </div>
-                        <div class="widget-actions">
-                            <div class="action-btn hide" id="hide-btn">HIDE</div>
-                            <div class="action-btn auto active" id="auto-btn">AUTO</div>
-                            <div class="action-btn queue" id="queue-btn">QUEUE</div>
-                        </div>
-                    </div>
-                    <!-- INFO tab: read-only status display -->
-                    <div class="tab-content" data-content="info" style="display:none">
-                        <div class="info-container">
-                            <div class="info-section">
-                                <div class="info-section-header">
-                                    <div class="info-section-icon">⚙️</div>
-                                    <div class="info-section-title">Engine</div>
-                                </div>
-                                <div class="info-section-body">
-                                    <div class="info-row"><div class="info-label">ENGINE</div><div class="info-value highlight">STOCKFISH (LOCAL)</div></div>
-                                    <div class="info-row"><div class="info-label">STATUS</div><div class="info-value" id="info-status"><span class="status-dot connected"></span><span class="status-text">Connected</span></div></div>
-                                    <div class="info-row"><div class="info-label">CURRENT ELO</div><div class="info-value highlight" id="info-elo">1000</div></div>
-                                    <div class="info-row"><div class="info-label">ELO RANGE</div><div class="info-value">1000 — 3000</div></div>
-                                </div>
-                            </div>
-                            <div class="info-section">
-                                <div class="info-section-header">
-                                    <div class="info-section-icon">🎯</div>
-                                    <div class="info-section-title">Display</div>
-                                </div>
-                                <div class="info-section-body">
-                                    <div class="info-row"><div class="info-label">ARROW MODE</div><div class="info-value" id="info-arrow-mode">Arrow</div></div>
-                                    <div class="info-row"><div class="info-label">ARROW COLOR</div><div class="info-value" id="info-arrow-color"><span class="color-indicator" style="background:#00f2ff;"></span><span>Cyan</span></div></div>
-                                    <div class="info-row"><div class="info-label">EVAL BAR</div><div class="info-value" id="info-eval-bar">On</div></div>
-                                    <div class="info-row"><div class="info-label">PLAY STYLE</div><div class="info-value" id="info-play-style">Balanced</div></div>
-                                    <div class="info-row"><div class="info-label">VERSION</div><div class="info-value"><span class="info-version-badge"><span class="info-version-dot"></span>v1.1</span></div></div>
-                                </div>
-                            </div>
-                            <div class="info-section" style="background:transparent;border:none;">
-                                <div class="info-unlocked-card">
-                                    <div class="info-unlocked-icon">♞</div>
-                                    <div class="info-unlocked-title">ALL FEATURES UNLOCKED</div>
-                                    <div class="info-unlocked-desc">ELO 1000–3000 · Eval Bar · Play Styles<br>Local Stockfish · No account needed</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <!-- STYLE tab: play style presets (Stockfish Contempt) -->
-                    <div class="tab-content" data-content="style" style="display:none">
-                        <div class="arrow-section">
-                            <div class="section-label">PLAY STYLE</div>
-                            <div class="play-style-grid">
-                                <div class="play-style-card" data-style="aggressive"><div class="play-style-icon">🔥</div><div class="play-style-title">AGGRESSIVE</div><div class="play-style-desc">Hunts wins,<br>avoids draws</div></div>
-                                <div class="play-style-card active" data-style="balanced"><div class="play-style-icon">⚖️</div><div class="play-style-title">BALANCED</div><div class="play-style-desc">Solid,<br>engine default</div></div>
-                                <div class="play-style-card" data-style="defensive"><div class="play-style-icon">🛡️</div><div class="play-style-title">DEFENSIVE</div><div class="play-style-desc">Drawish,<br>stays solid</div></div>
-                            </div>
-                            <div class="style-note">Changes how the engine values draws vs. winning chances.</div>
-                        </div>
-                    </div>
-                    <!-- ARROW tab: mode + color selection -->
-                    <div class="tab-content" data-content="arrow" style="display:none">
-                        <div class="arrow-section">
-                            <div class="section-label">ARROW MODE</div>
-                            <div class="arrow-mode-grid">
-                                <div class="arrow-mode-card" data-mode="highlight"><div class="arrow-mode-icon">🔆</div><div class="arrow-mode-title">HIGHLIGHT</div><div class="arrow-mode-desc">Square highlights</div></div>
-                                <div class="arrow-mode-card active" data-mode="arrow"><div class="arrow-mode-icon">➜</div><div class="arrow-mode-title">ARROW</div><div class="arrow-mode-desc">Directional arrows</div></div>
-                            </div>
-                        </div>
-                        <div class="arrow-section">
-                            <div class="section-label">ARROW COLOR</div>
-                            <div class="arrow-color-grid">
-                                <div class="arrow-color-card selected" data-color="#00f2ff"><div class="arrow-color-preview" style="background:#00f2ff;"></div><div class="arrow-color-name">CYAN</div></div>
-                                <div class="arrow-color-card" data-color="#00ff88"><div class="arrow-color-preview" style="background:#00ff88;"></div><div class="arrow-color-name">GREEN</div></div>
-                                <div class="arrow-color-card" data-color="#ff00ff"><div class="arrow-color-preview" style="background:#ff00ff;"></div><div class="arrow-color-name">MAGENTA</div></div>
-                                <div class="arrow-color-card" data-color="#ffff00"><div class="arrow-color-preview" style="background:#ffff00;"></div><div class="arrow-color-name">YELLOW</div></div>
-                                <div class="arrow-color-card" data-color="#ff8800"><div class="arrow-color-preview" style="background:#ff8800;"></div><div class="arrow-color-name">ORANGE</div></div>
-                            </div>
-                        </div>
-                    </div>
-                    <!-- EVAL tab: eval bar toggle + live score + theme picker -->
-                    <div class="tab-content" data-content="eval" style="display:none">
-                        <div class="eval-section">
-                            <div class="section-label">EVALUATION BAR</div>
-                            <div class="eval-toggle-grid">
-                                <div class="eval-toggle-card" data-eval="false"><div class="eval-toggle-icon">🌙</div><div class="eval-toggle-title">OFF</div><div class="eval-toggle-desc">Hide board bar</div></div>
-                                <div class="eval-toggle-card active" data-eval="true"><div class="eval-toggle-icon">📊</div><div class="eval-toggle-title">ON</div><div class="eval-toggle-desc">Show board bar</div></div>
-                            </div>
-                            <div class="eval-live" id="eval-live">
-                                <div class="eval-live-bar"><div class="eval-live-fill" id="eval-live-fill"></div></div>
-                                <div class="eval-live-meta"><span class="eval-live-score" id="eval-score">—</span><span class="eval-live-depth" id="eval-depth"></span></div>
-                                <div class="eval-live-caption">From your side · + means you're better</div>
-                            </div>
-                        </div>
-                        <div class="eval-section">
-                            <div class="section-label">THEME</div>
-                            <div class="theme-grid-compact">
-                                <div class="theme-card active" data-theme="dark"><div class="theme-preview-compact" style="background: linear-gradient(135deg, #0a0f19 0%, #00f2ff 100%);"></div><div class="theme-name-compact">DARK</div></div>
-                                <div class="theme-card" data-theme="light"><div class="theme-preview-compact" style="background: linear-gradient(135deg, #f5f5f5 0%, #00f2ff 100%);"></div><div class="theme-name-compact">LIGHT</div></div>
-                                <div class="theme-card" data-theme="purple"><div class="theme-preview-compact" style="background: linear-gradient(135deg, #0a0f19 0%, #a855f7 100%);"></div><div class="theme-name-compact">PURPLE</div></div>
-                                <div class="theme-card" data-theme="green"><div class="theme-preview-compact" style="background: linear-gradient(135deg, #0a0f19 0%, #10b981 100%);"></div><div class="theme-name-compact">GREEN</div></div>
-                                <div class="theme-card" data-theme="orange"><div class="theme-preview-compact" style="background: linear-gradient(135deg, #0a0f19 0%, #f97316 100%);"></div><div class="theme-name-compact">ORANGE</div></div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <!-- bottom toolbar: quick toggles without opening tabs -->
-                <div class="widget-toolbar">
-                    <div class="tool-icon" data-tool="highlight" title="Highlight Mode">🔆</div>
-                    <div class="tool-icon active" data-tool="arrow" title="Arrow Mode">➜</div>
-                    <div class="tool-icon" data-tool="color" title="Arrow Color">🎨</div>
-                    <div class="tool-icon active" data-tool="eval" title="Eval Bar">📊</div>
-                    <div class="tool-icon" data-tool="theme" title="Themes">🌈</div>
-                    <div class="tool-icon" data-tool="settings" title="Settings">⚙️</div>
-                </div>
-            </div>
-            <!-- advanced settings overlay (theme + color pickers) -->
-            <div class="widget-advanced" id="widget-advanced">
-                <div class="advanced-header">
-                    <div class="advanced-title">ADVANCED SETTINGS</div>
-                    <button class="advanced-close">×</button>
-                </div>
-                <div class="advanced-body">
-                    <div class="advanced-section">
-                        <div class="advanced-label">THEME</div>
-                        <div class="theme-grid">
-                            <div class="theme-option active" data-theme="dark"><div class="theme-preview" style="background: linear-gradient(135deg, #0a0f19 0%, #00f2ff 100%);"></div><div class="theme-name">DARK</div></div>
-                            <div class="theme-option" data-theme="light"><div class="theme-preview" style="background: linear-gradient(135deg, #f5f5f5 0%, #00f2ff 100%);"></div><div class="theme-name">LIGHT</div></div>
-                            <div class="theme-option" data-theme="purple"><div class="theme-preview" style="background: linear-gradient(135deg, #0a0f19 0%, #a855f7 100%);"></div><div class="theme-name">PURPLE</div></div>
-                            <div class="theme-option" data-theme="green"><div class="theme-preview" style="background: linear-gradient(135deg, #0a0f19 0%, #10b981 100%);"></div><div class="theme-name">GREEN</div></div>
-                            <div class="theme-option" data-theme="orange"><div class="theme-preview" style="background: linear-gradient(135deg, #0a0f19 0%, #f97316 100%);"></div><div class="theme-name">ORANGE</div></div>
-                        </div>
-                    </div>
-                    <div class="advanced-section">
-                        <div class="advanced-label">ARROW COLOR</div>
-                        <div class="color-grid-advanced">
-                            <div class="color-box-advanced selected" data-color="#00f2ff" style="background:#00f2ff;"></div>
-                            <div class="color-box-advanced" data-color="#00ff88" style="background:#00ff88;"></div>
-                            <div class="color-box-advanced" data-color="#ff00ff" style="background:#ff00ff;"></div>
-                            <div class="color-box-advanced" data-color="#ffff00" style="background:#ffff00;"></div>
-                            <div class="color-box-advanced" data-color="#ff8800" style="background:#ff8800;"></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        `;
+        widget.appendChild(buildWidgetDom());
         document.body.appendChild(widget);
         makeWidgetDraggable();
         setupWidgetEvents();
         loadWidgetSettings();
+    }
+
+    // DOM builder helpers.
+    //
+    // IMPORTANT: never use innerHTML (or DOMParser / insertAdjacentHTML)
+    // in this extension. lichess enforces Trusted Types, which makes
+    // those sinks throw — the widget then never gets created at all
+    // (it worked on chess.com only because chess.com doesn't enforce
+    // TT). createElement + textContent are always allowed.
+    function h(tag, opts, children) {
+        const el = document.createElement(tag);
+        opts = opts || {};
+        if (opts.cls) el.className = opts.cls;
+        if (opts.id) el.id = opts.id;
+        if (opts.text !== undefined) el.textContent = opts.text;
+        if (opts.style) el.style.cssText = opts.style;
+        if (opts.attrs) for (const k in opts.attrs) el.setAttribute(k, opts.attrs[k]);
+        (children || []).forEach(c => {
+            if (c === null || c === undefined) return;
+            el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+        });
+        return el;
+    }
+
+    const THEME_LIST = [
+        ['dark', 'DARK', 'linear-gradient(135deg, #0a0f19 0%, #00f2ff 100%)'],
+        ['light', 'LIGHT', 'linear-gradient(135deg, #f5f5f5 0%, #00f2ff 100%)'],
+        ['purple', 'PURPLE', 'linear-gradient(135deg, #0a0f19 0%, #a855f7 100%)'],
+        ['green', 'GREEN', 'linear-gradient(135deg, #0a0f19 0%, #10b981 100%)'],
+        ['orange', 'ORANGE', 'linear-gradient(135deg, #0a0f19 0%, #f97316 100%)']
+    ];
+    const COLOR_LIST = [
+        ['#00f2ff', 'CYAN'], ['#00ff88', 'GREEN'], ['#ff00ff', 'MAGENTA'],
+        ['#ffff00', 'YELLOW'], ['#ff8800', 'ORANGE']
+    ];
+
+    function card(iconCls, icon, titleCls, title, descCls, descParts, extraCls, attrs) {
+        return h('div', { cls: extraCls, attrs }, [
+            h('div', { cls: iconCls, text: icon }),
+            h('div', { cls: titleCls, text: title }),
+            h('div', { cls: descCls }, descParts)
+        ]);
+    }
+
+    function infoSection(icon, title, rows) {
+        return h('div', { cls: 'info-section' }, [
+            h('div', { cls: 'info-section-header' }, [
+                h('div', { cls: 'info-section-icon', text: icon }),
+                h('div', { cls: 'info-section-title', text: title })
+            ]),
+            h('div', { cls: 'info-section-body' }, rows)
+        ]);
+    }
+
+    function infoRow(label, valueChildren, valueId, highlight) {
+        const value = h('div', {
+            cls: 'info-value' + (highlight ? ' highlight' : ''),
+            id: valueId || null
+        }, Array.isArray(valueChildren) ? valueChildren : [valueChildren]);
+        return h('div', { cls: 'info-row' }, [
+            h('div', { cls: 'info-label', text: label }),
+            value
+        ]);
+    }
+
+    // build the whole widget tree with createElement (see note above).
+    // structure is identical to the old innerHTML template — same ids,
+    // classes, and data attributes, so CSS and event wiring are unchanged.
+    function buildWidgetDom() {
+        const TABS = [['engine', 'ENGINE'], ['info', 'INFO'], ['style', 'STYLE'], ['arrow', 'ARROW'], ['eval', 'EVAL']];
+        const ICONS = [['engine', '⚙️', 'Engine'], ['info', 'ℹ️', 'Info'], ['style', '🎨', 'Style'], ['arrow', '➜', 'Arrow'], ['eval', '📊', 'Eval']];
+        const TOOLS = [
+            ['highlight', '🔆', 'Highlight Mode', false], ['arrow', '➜', 'Arrow Mode', true],
+            ['color', '🎨', 'Arrow Color', false], ['eval', '📊', 'Eval Bar', true],
+            ['theme', '🌈', 'Themes', false], ['settings', '⚙️', 'Settings', false]
+        ];
+
+        const enginePanel = h('div', { cls: 'tab-content active', attrs: { 'data-content': 'engine' } }, [
+            h('div', { cls: 'widget-modes' }, [
+                h('div', { cls: 'mode-btn threat', text: 'THREAT' }),
+                h('div', { cls: 'mode-btn account active', text: 'ACCOUNT' }),
+                h('div', { cls: 'mode-btn combat', text: 'COMBAT' })
+            ]),
+            h('div', { cls: 'widget-elo' }, [
+                h('div', { cls: 'elo-slider' }, [
+                    h('div', { cls: 'elo-arrow', attrs: { 'data-action': 'first' }, text: '«' }),
+                    h('div', { cls: 'elo-arrow', attrs: { 'data-action': 'prev' }, text: '‹' }),
+                    h('div', { cls: 'elo-display' }, [
+                        h('div', { cls: 'elo-value', id: 'elo-value', text: '1000' }),
+                        h('div', { cls: 'elo-label', id: 'elo-label', text: 'BRONZE' })
+                    ]),
+                    h('div', { cls: 'elo-arrow', attrs: { 'data-action': 'next' }, text: '›' }),
+                    h('div', { cls: 'elo-arrow', attrs: { 'data-action': 'last' }, text: '»' })
+                ]),
+                h('div', { cls: 'elo-advanced' }, [
+                    h('button', { cls: 'advanced-btn', id: 'advanced-btn', text: 'ADVANCED' })
+                ])
+            ]),
+            h('div', { cls: 'widget-actions' }, [
+                h('div', { cls: 'action-btn hide', id: 'hide-btn', text: 'HIDE' }),
+                h('div', { cls: 'action-btn auto active', id: 'auto-btn', text: 'AUTO' }),
+                h('div', { cls: 'action-btn queue', id: 'queue-btn', text: 'QUEUE' })
+            ])
+        ]);
+
+        const infoPanel = h('div', { cls: 'tab-content', style: 'display:none;', attrs: { 'data-content': 'info' } }, [
+            h('div', { cls: 'info-container' }, [
+                infoSection('⚙️', 'Engine', [
+                    infoRow('ENGINE', 'STOCKFISH (LOCAL)', null, true),
+                    infoRow('STATUS', [
+                        h('span', { cls: 'status-dot connected' }),
+                        h('span', { cls: 'status-text', text: 'Connected' })
+                    ], 'info-status'),
+                    infoRow('CURRENT ELO', '1000', 'info-elo', true),
+                    infoRow('ELO RANGE', '1000 — 3000')
+                ]),
+                infoSection('🎯', 'Display', [
+                    infoRow('ARROW MODE', 'Arrow', 'info-arrow-mode'),
+                    infoRow('ARROW COLOR', [
+                        h('span', { cls: 'color-indicator', style: 'background:#00f2ff;' }),
+                        h('span', { text: 'Cyan' })
+                    ], 'info-arrow-color'),
+                    infoRow('EVAL BAR', 'On', 'info-eval-bar'),
+                    infoRow('PLAY STYLE', 'Balanced', 'info-play-style'),
+                    infoRow('VERSION', [
+                        h('span', { cls: 'info-version-badge' }, [
+                            h('span', { cls: 'info-version-dot' }),
+                            'v1.2'
+                        ])
+                    ])
+                ]),
+                h('div', { cls: 'info-section', style: 'background:transparent;border:none;' }, [
+                    h('div', { cls: 'info-unlocked-card' }, [
+                        h('div', { cls: 'info-unlocked-icon', text: '♞' }),
+                        h('div', { cls: 'info-unlocked-title', text: 'ALL FEATURES UNLOCKED' }),
+                        h('div', { cls: 'info-unlocked-desc' }, [
+                            'ELO 1000–3000 · Eval Bar · Play Styles',
+                            h('br'),
+                            'Local Stockfish · No account needed'
+                        ])
+                    ])
+                ])
+            ])
+        ]);
+
+        const stylePanel = h('div', { cls: 'tab-content', style: 'display:none;', attrs: { 'data-content': 'style' } }, [
+            h('div', { cls: 'arrow-section' }, [
+                h('div', { cls: 'section-label', text: 'PLAY STYLE' }),
+                h('div', { cls: 'play-style-grid' }, [
+                    card('play-style-icon', '🔥', 'play-style-title', 'AGGRESSIVE', 'play-style-desc', ['Hunts wins,', h('br'), 'avoids draws'], 'play-style-card', { 'data-style': 'aggressive' }),
+                    card('play-style-icon', '⚖️', 'play-style-title', 'BALANCED', 'play-style-desc', ['Solid,', h('br'), 'engine default'], 'play-style-card active', { 'data-style': 'balanced' }),
+                    card('play-style-icon', '🛡️', 'play-style-title', 'DEFENSIVE', 'play-style-desc', ['Drawish,', h('br'), 'stays solid'], 'play-style-card', { 'data-style': 'defensive' })
+                ]),
+                h('div', { cls: 'style-note', text: 'Changes how the engine values draws vs. winning chances.' })
+            ])
+        ]);
+
+        const arrowPanel = h('div', { cls: 'tab-content', style: 'display:none;', attrs: { 'data-content': 'arrow' } }, [
+            h('div', { cls: 'arrow-section' }, [
+                h('div', { cls: 'section-label', text: 'ARROW MODE' }),
+                h('div', { cls: 'arrow-mode-grid' }, [
+                    card('arrow-mode-icon', '🔆', 'arrow-mode-title', 'HIGHLIGHT', 'arrow-mode-desc', ['Square highlights'], 'arrow-mode-card', { 'data-mode': 'highlight' }),
+                    card('arrow-mode-icon', '➜', 'arrow-mode-title', 'ARROW', 'arrow-mode-desc', ['Directional arrows'], 'arrow-mode-card active', { 'data-mode': 'arrow' })
+                ])
+            ]),
+            h('div', { cls: 'arrow-section' }, [
+                h('div', { cls: 'section-label', text: 'ARROW COLOR' }),
+                h('div', { cls: 'arrow-color-grid' }, COLOR_LIST.map(([color, name], i) =>
+                    h('div', { cls: 'arrow-color-card' + (i === 0 ? ' selected' : ''), attrs: { 'data-color': color } }, [
+                        h('div', { cls: 'arrow-color-preview', style: `background:${color};` }),
+                        h('div', { cls: 'arrow-color-name', text: name })
+                    ])
+                ))
+            ])
+        ]);
+
+        const evalPanel = h('div', { cls: 'tab-content', style: 'display:none;', attrs: { 'data-content': 'eval' } }, [
+            h('div', { cls: 'eval-section' }, [
+                h('div', { cls: 'section-label', text: 'EVALUATION BAR' }),
+                h('div', { cls: 'eval-toggle-grid' }, [
+                    card('eval-toggle-icon', '🌙', 'eval-toggle-title', 'OFF', 'eval-toggle-desc', ['Hide board bar'], 'eval-toggle-card', { 'data-eval': 'false' }),
+                    card('eval-toggle-icon', '📊', 'eval-toggle-title', 'ON', 'eval-toggle-desc', ['Show board bar'], 'eval-toggle-card active', { 'data-eval': 'true' })
+                ]),
+                h('div', { cls: 'eval-live', id: 'eval-live' }, [
+                    h('div', { cls: 'eval-live-bar' }, [
+                        h('div', { cls: 'eval-live-fill', id: 'eval-live-fill' })
+                    ]),
+                    h('div', { cls: 'eval-live-meta' }, [
+                        h('span', { cls: 'eval-live-score', id: 'eval-score', text: '—' }),
+                        h('span', { cls: 'eval-live-depth', id: 'eval-depth' })
+                    ]),
+                    h('div', { cls: 'eval-live-caption', text: "From your side · + means you're better" })
+                ])
+            ]),
+            h('div', { cls: 'eval-section' }, [
+                h('div', { cls: 'section-label', text: 'THEME' }),
+                h('div', { cls: 'theme-grid-compact' }, THEME_LIST.map(([theme, name, gradient], i) =>
+                    h('div', { cls: 'theme-card' + (i === 0 ? ' active' : ''), attrs: { 'data-theme': theme } }, [
+                        h('div', { cls: 'theme-preview-compact', style: `background: ${gradient};` }),
+                        h('div', { cls: 'theme-name-compact', text: name })
+                    ])
+                ))
+            ])
+        ]);
+
+        const advancedPanel = h('div', { cls: 'widget-advanced', id: 'widget-advanced' }, [
+            h('div', { cls: 'advanced-header' }, [
+                h('div', { cls: 'advanced-title', text: 'ADVANCED SETTINGS' }),
+                h('button', { cls: 'advanced-close', text: '×' })
+            ]),
+            h('div', { cls: 'advanced-body' }, [
+                h('div', { cls: 'advanced-section' }, [
+                    h('div', { cls: 'advanced-label', text: 'THEME' }),
+                    h('div', { cls: 'theme-grid' }, THEME_LIST.map(([theme, name, gradient], i) =>
+                        h('div', { cls: 'theme-option' + (i === 0 ? ' active' : ''), attrs: { 'data-theme': theme } }, [
+                            h('div', { cls: 'theme-preview', style: `background: ${gradient};` }),
+                            h('div', { cls: 'theme-name', text: name })
+                        ])
+                    ))
+                ]),
+                h('div', { cls: 'advanced-section' }, [
+                    h('div', { cls: 'advanced-label', text: 'ARROW COLOR' }),
+                    h('div', { cls: 'color-grid-advanced' }, COLOR_LIST.map(([color], i) =>
+                        h('div', {
+                            cls: 'color-box-advanced' + (i === 0 ? ' selected' : ''),
+                            attrs: { 'data-color': color },
+                            style: `background:${color};`
+                        })
+                    ))
+                ])
+            ])
+        ]);
+
+        const root = document.createElement('div');
+        root.appendChild(h('div', { cls: 'widget-status connected', id: 'widget-status-dot' }));
+        root.appendChild(h('div', { cls: 'widget-header' }, [
+            h('div', { cls: 'widget-title', text: 'TITAN CHESS' }),
+            h('button', { cls: 'widget-minimize', attrs: { title: 'Minimize' }, text: '−' })
+        ]));
+        root.appendChild(h('div', { cls: 'widget-body' }, [
+            h('div', { cls: 'widget-tabs' }, TABS.map(([name, label], i) =>
+                h('div', { cls: 'widget-tab' + (i === 0 ? ' active' : ''), attrs: { 'data-tab': name }, text: label })
+            )),
+            h('div', { cls: 'widget-icons' }, ICONS.map(([name, icon, title], i) =>
+                h('div', { cls: 'widget-icon' + (i === 0 ? ' active' : ''), attrs: { 'data-icon': name, title }, text: icon })
+            )),
+            h('div', { cls: 'tab-content-container' }, [enginePanel, infoPanel, stylePanel, arrowPanel, evalPanel]),
+            h('div', { cls: 'widget-toolbar' }, TOOLS.map(([tool, icon, title, active]) =>
+                h('div', { cls: 'tool-icon' + (active ? ' active' : ''), attrs: { 'data-tool': tool, title }, text: icon })
+            ))
+        ]));
+        root.appendChild(advancedPanel);
+        return root;
     }
 
     // drag-to-move: mousedown on header starts tracking,
@@ -745,7 +816,10 @@
         if (toastTimer) clearTimeout(toastTimer);
         const el = document.createElement('div');
         el.className = 'status-notification';
-        el.innerHTML = `<div class="status-notification-text">${text}</div>`;
+        const txt = document.createElement('div');
+        txt.className = 'status-notification-text';
+        txt.textContent = text;
+        el.appendChild(txt);
         document.body.appendChild(el);
         toastTimer = setTimeout(() => el.remove(), 2000);
     }
@@ -762,7 +836,14 @@
         const infoColor = widget.querySelector('#info-arrow-color');
         if (infoColor) {
             const names = { '#00f2ff': 'Cyan', '#00ff88': 'Green', '#ff00ff': 'Magenta', '#ffff00': 'Yellow', '#ff8800': 'Orange' };
-            infoColor.innerHTML = `<span class="color-indicator" style="background:${T.arrowColor};"></span><span>${names[T.arrowColor] || 'Custom'}</span>`;
+            infoColor.textContent = '';
+            const dot = document.createElement('span');
+            dot.className = 'color-indicator';
+            dot.style.background = T.arrowColor;
+            const nameEl = document.createElement('span');
+            nameEl.textContent = names[T.arrowColor] || 'Custom';
+            infoColor.appendChild(dot);
+            infoColor.appendChild(nameEl);
         }
         const infoEval = widget.querySelector('#info-eval-bar');
         if (infoEval) infoEval.textContent = T.evalBarEnabled ? 'On' : 'Off';

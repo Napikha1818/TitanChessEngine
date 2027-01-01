@@ -1,5 +1,5 @@
 // game sites the content script runs on (keep in sync with manifest.json)
-const GAME_URLS = ['*://*.chess.com/*', '*://*.lichess.org/*', '*://*.lichess1.org/*'];
+const GAME_URLS = ['*://chess.com/*', '*://*.chess.com/*', '*://lichess.org/*', '*://*.lichess.org/*', '*://lichess1.org/*', '*://*.lichess1.org/*'];
 
 let currentElo = '1000';
 let arrowMode = 'highlight';
