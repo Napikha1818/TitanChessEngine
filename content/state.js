@@ -49,6 +49,7 @@ window.TitanState = {
     // [{ move, kind, value (White-relative), depth }, ...] by rank.
     multiPvEnabled: true,
     candidates: [],
+    lastPos: null,        // last scanned piece array (a8 first), set by board.js
 
     // board DOM references (cached to avoid re-querying every 100ms)
     boardElement: null,

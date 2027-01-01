@@ -452,24 +452,93 @@
         return Math.max(-900, Math.min(900, v));
     }
 
-    // destination badge for the top move, chess.com-style tiers by
-    // how good the position is for the player after the move:
-    //   !! brilliant (teal)  ! great (blue)  ★ best (gold)  • neutral
-    // this is an eval-based heuristic, not a full classification.
-    function buildDestBadge() {
+    // material values for sacrifice detection
+    const PIECE_VALUES = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 100 };
+
+    // pieces of the attacking side that pseudo-legally attack a
+    // square (pos array, a8 first). sliders stop at the first
+    // piece along each ray. defenders are ignored — this whole
+    // check is a heuristic, not a full SEE.
+    function attackersOf(destIdx, attackerIsWhite) {
+        const pos = T.lastPos;
+        const df = destIdx % 8, dr = (destIdx / 8) | 0; // dr = row from top
+        const at = (f, r) => (f < 0 || f > 7 || r < 0 || r > 7) ? null : pos[r * 8 + f];
+        const isAtk = pc => !!pc && (attackerIsWhite ? pc === pc.toUpperCase() : pc === pc.toLowerCase());
+        const vals = [];
+        const pushIf = (pc, types) => { if (isAtk(pc) && types.includes(pc.toUpperCase())) vals.push(PIECE_VALUES[pc.toUpperCase()]); };
+
+        // pawns: white attackers sit one rank below the target
+        // (rowFromTop + 1), black attackers one rank above (- 1)
+        const pawnRow = attackerIsWhite ? dr + 1 : dr - 1;
+        [-1, 1].forEach(fOff => pushIf(at(df + fOff, pawnRow), 'P'));
+        // knights + king
+        [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]].forEach(([a, b]) => pushIf(at(df + a, dr + b), 'N'));
+        [-1, 0, 1].forEach(a => [-1, 0, 1].forEach(b => { if (a || b) pushIf(at(df + a, dr + b), 'K'); }));
+        // sliders
+        const ray = (a, b, types) => {
+            let f = df + a, r = dr + b;
+            while (f >= 0 && f < 8 && r >= 0 && r < 8) {
+                const pc = at(f, r);
+                if (pc) { pushIf(pc, types); return; }
+                f += a; r += b;
+            }
+        };
+        ray(1, 1, 'BQ'); ray(1, -1, 'BQ'); ray(-1, 1, 'BQ'); ray(-1, -1, 'BQ');
+        ray(1, 0, 'RQ'); ray(-1, 0, 'RQ'); ray(0, 1, 'RQ'); ray(0, -1, 'RQ');
+        return vals;
+    }
+
+    // material given up by a move: a sacrifice only counts when
+    // the moved piece lands en prise to a cheaper attacker —
+    // a pawn push or a safe capture gives nothing up. returns
+    // movedValue - capturedValue when en prise, else 0.
+    function sacrificeOfMove(move) {
+        if (!T.lastPos || !move || move.length < 4) return 0;
+        const idxOf = sq => (7 - (parseInt(sq[1]) - 1)) * 8 + 'abcdefgh'.indexOf(sq[0]);
+        const moving = T.lastPos[idxOf(move.substring(0, 2))];
+        if (!moving) return 0;
+        const movedIsWhite = moving === moving.toUpperCase();
+        const movedVal = PIECE_VALUES[moving.toUpperCase()] || 0;
+        if (!movedVal || movedVal >= 100) return 0;
+        const attackers = attackersOf(idxOf(move.substring(2, 4)), !movedIsWhite);
+        if (!attackers.length) return 0;
+        if (movedVal <= Math.min(...attackers)) return 0;
+        const captured = T.lastPos[idxOf(move.substring(2, 4))];
+        return movedVal - (captured ? (PIECE_VALUES[captured.toUpperCase()] || 0) : 0);
+    }
+
+    // eval gap between the best and second candidate (share-cp
+    // units). a big gap means this was the only good move.
+    function evalGapCp() {
+        const c = T.candidates;
+        if (!c || !c[0] || !c[1]) return 0;
+        return candidateShareCp(c[0]) - candidateShareCp(c[1]);
+    }
+
+    // destination badge for the top move. tiers are earned, not
+    // gifted for a big eval alone (the old logic labeled any
+    // mundane move in a winning position "brilliant"):
+    //   !! brilliant — a real sacrifice (>=2 material given up)
+    //      while staying fine, or the only good move (huge gap
+    //      to the runner-up) in a good position
+    //   !  great — smaller sacrifice, big gap, or a mating move
+    //   ★  best — the engine's move keeping a clear edge
+    //   •  neutral — everything else (eval shown as-is)
+    // heuristic approximation of chess.com classes, not the real thing.
+    function buildDestBadge(move) {
         const s = T.evalScore;
         if (!s) return null;
-        const v = playerScoreOf(s.kind, s.value);
-        if (s.kind === 'mate') {
-            return v > 0
-                ? { icon: '!!', tier: 'brilliant', text: 'M' + Math.abs(s.value) }
-                : { icon: '•', tier: 'neutral', text: '-M' + Math.abs(s.value) };
-        }
-        const pawns = v / 100;
-        const text = (pawns >= 0 ? '+' : '') + pawns.toFixed(1);
-        if (pawns >= 2) return { icon: '!!', tier: 'brilliant', text };
-        if (pawns >= 0.8) return { icon: '!', tier: 'great', text };
-        if (pawns >= 0.25) return { icon: '★', tier: 'best', text };
+        const v = playerScoreOf(s.kind, s.value); // player POV: cp or mate-in
+        const isMateFor = s.kind === 'mate' && v > 0;
+        const text = s.kind === 'mate'
+            ? (v > 0 ? 'M' + Math.abs(v) : '-M' + Math.abs(v))
+            : ((v >= 0 ? '+' : '') + (v / 100).toFixed(1));
+        const sac = sacrificeOfMove(move);
+        const gap = evalGapCp();
+
+        if ((sac >= 2 && v >= -20) || (gap >= 250 && v >= 50)) return { icon: '!!', tier: 'brilliant', text };
+        if (isMateFor || (sac >= 1 && v >= -20) || gap >= 150) return { icon: '!', tier: 'great', text };
+        if (v >= 25 || isMateFor) return { icon: '★', tier: 'best', text };
         return { icon: '•', tier: 'neutral', text };
     }
 
@@ -507,7 +576,7 @@
             }
         }
         if (list.length === 1) delete list[0].color;
-        const badge = buildDestBadge();
+        const badge = buildDestBadge(bestMove);
         if (badge) list[0].destBadge = badge;
         return list;
     }

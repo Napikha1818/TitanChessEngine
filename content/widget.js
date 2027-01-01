@@ -220,11 +220,11 @@
     // structure is identical to the old innerHTML template — same ids,
     // classes, and data attributes, so CSS and event wiring are unchanged.
     function buildWidgetDom() {
-        const TABS = [['engine', 'ENGINE', '⚙️'], ['info', 'INFO', 'ℹ️'], ['style', 'STYLE', '🎨'], ['arrow', 'ARROW', '➜'], ['eval', 'EVAL', '📊']];
+        const TABS = [['engine', 'ENGINE', '♞'], ['info', 'INFO', 'ⓘ'], ['style', 'STYLE', '✎'], ['arrow', 'ARROW', '➜'], ['eval', 'EVAL', '⚖']];
         const TOOLS = [
-            ['highlight', '🔆', 'Highlight Mode', false], ['arrow', '➜', 'Arrow Mode', true],
-            ['color', '🎨', 'Arrow Color', false], ['eval', '📊', 'Eval Bar', true],
-            ['theme', '🌈', 'Themes', false], ['settings', '⚙️', 'Settings', false]
+            ['highlight', '◎', 'Highlight Mode', false], ['arrow', '➜', 'Arrow Mode', true],
+            ['color', '◐', 'Arrow Color', false], ['eval', '⚖', 'Eval Bar', true],
+            ['theme', '◑', 'Themes', false], ['settings', '⚙', 'Settings', false]
         ];
 
         const ENGINE_PRESETS = [
@@ -387,7 +387,7 @@
                     card('eval-toggle-icon', '➜', 'eval-toggle-title', 'SINGLE', 'eval-toggle-desc', ['Best move only'], 'eval-toggle-card multi-toggle-card', { 'data-multi': 'false' }),
                     card('eval-toggle-icon', '🎯', 'eval-toggle-title', 'TOP 3', 'eval-toggle-desc', ['3 moves + %'], 'eval-toggle-card multi-toggle-card active', { 'data-multi': 'true' })
                 ]),
-                h('div', { cls: 'style-note', text: 'Percentages and !! / ! / ★ badges are eval-based estimates from Stockfish scores.' })
+                h('div', { cls: 'style-note', text: '!! needs a sacrifice or the only good move; badges use Stockfish eval — a heuristic, not chess.com classification.' })
             ]),
             h('div', { cls: 'arrow-section' }, [
                 h('div', { cls: 'section-label', text: 'ARROW STYLE' }),
@@ -678,28 +678,48 @@
             chrome.storage.local.set({ queueMode: T.queueMode });
         });
 
-        // tab switching (text tabs at top).
-        // we toggle both classList AND style.display because
-        // chess.com's CSS can override one layer but not both.
-        widget.querySelectorAll('.widget-tab').forEach(tab => {
-            tab.addEventListener('click', function () {
-                const tabName = this.dataset.tab;
-                widget.querySelectorAll('.widget-tab').forEach(t => t.classList.remove('active'));
-                this.classList.add('active');
-                widget.querySelectorAll('.widget-icon').forEach(i => { i.classList.remove('active'); if (i.dataset.icon === tabName) i.classList.add('active'); });
-                widget.querySelectorAll('.tab-content').forEach(c => { c.classList.remove('active'); c.style.display = 'none'; if (c.dataset.content === tabName) { c.classList.add('active'); c.style.display = 'block'; } });
+        // tab switching with an animated container height so the
+        // panel glides between tabs instead of snapping (panels have
+        // very different heights). we toggle both classList AND
+        // style.display because host CSS can override one but not both.
+        function switchTab(tabName) {
+            const container = widget.querySelector('.tab-content-container');
+            const fromH = container ? container.offsetHeight : 0;
+
+            widget.querySelectorAll('.widget-tab').forEach(tb => tb.classList.toggle('active', tb.dataset.tab === tabName));
+            widget.querySelectorAll('.widget-icon').forEach(i => i.classList.toggle('active', i.dataset.icon === tabName));
+            widget.querySelectorAll('.tab-content').forEach(c => {
+                const on = c.dataset.content === tabName;
+                c.classList.toggle('active', on);
+                c.style.display = on ? 'block' : 'none';
             });
+
+            if (container && fromH > 0) {
+                const panel = widget.querySelector(`.tab-content[data-content="${tabName}"]`);
+                const toH = panel ? panel.offsetHeight : fromH;
+                if (Math.abs(toH - fromH) > 2) {
+                    container.style.height = fromH + 'px';
+                    container.style.overflow = 'hidden';
+                    requestAnimationFrame(() => {
+                        container.style.transition = 'height 0.32s cubic-bezier(0.22, 1, 0.36, 1)';
+                        container.style.height = toH + 'px';
+                    });
+                    setTimeout(() => {
+                        container.style.height = '';
+                        container.style.transition = '';
+                        container.style.overflow = '';
+                    }, 360);
+                }
+            }
+        }
+
+        widget.querySelectorAll('.widget-tab').forEach(tab => {
+            tab.addEventListener('click', function () { switchTab(this.dataset.tab); });
         });
 
-        // icon switching (emoji row below tabs) — same logic as tabs
+        // icon switching — delegates to switchTab
         widget.querySelectorAll('.widget-icon[data-icon]').forEach(icon => {
-            icon.addEventListener('click', function () {
-                const iconName = this.dataset.icon;
-                widget.querySelectorAll('.widget-icon').forEach(i => i.classList.remove('active'));
-                this.classList.add('active');
-                widget.querySelectorAll('.widget-tab').forEach(t => { t.classList.remove('active'); if (t.dataset.tab === iconName) t.classList.add('active'); });
-                widget.querySelectorAll('.tab-content').forEach(c => { c.classList.remove('active'); c.style.display = 'none'; if (c.dataset.content === iconName) { c.classList.add('active'); c.style.display = 'block'; } });
-            });
+            icon.addEventListener('click', function () { switchTab(this.dataset.icon); });
         });
 
         // bottom toolbar: quick actions without switching tabs.

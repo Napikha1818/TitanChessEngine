@@ -453,11 +453,13 @@
             // the square-N encoding is unambiguous when present.
             const ccCount = parseChessComPieces(board, pos);
             if (ccCount > 0) {
+                T.lastPos = pos.slice();
                 return buildFen(pos, chessComTurn(pos, buildPlacement(pos)));
             }
 
             const count = parseGenericPieces(board, pos);
             if (count === 0) return null;
+            T.lastPos = pos.slice();
             return buildFen(pos, genericTurn(pos));
         } catch (err) {
             console.error('[TitanChess] getFen error', err);
