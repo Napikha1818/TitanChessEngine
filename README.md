@@ -1,6 +1,6 @@
 # Titan Chess
 
-Open-source chess analysis extension for [chess.com](https://chess.com).
+Open-source chess analysis extension for [chess.com](https://chess.com) and [lichess.org](https://lichess.org) (plus chessground-based boards).
 Powered by Stockfish WASM — runs entirely in your browser, no server needed.
 
 ![Version](https://img.shields.io/badge/version-1.1.0-blue)
@@ -12,7 +12,7 @@ Powered by Stockfish WASM — runs entirely in your browser, no server needed.
 
 ## Overview
 
-Titan Chess is a browser extension that overlays move suggestions on chess.com games using a local Stockfish engine. Everything runs client-side — no accounts, no servers, no data collection.
+Titan Chess is a browser extension that overlays move suggestions on chess.com and lichess games using a local Stockfish engine. Everything runs client-side — no accounts, no servers, no data collection.
 
 ### Key Features
 
@@ -41,7 +41,7 @@ Titan Chess is a browser extension that overlays move suggestions on chess.com g
 3. Enable **Developer mode** (toggle in top-right)
 4. Click **Load unpacked**
 5. Select the project folder
-6. Navigate to [chess.com](https://chess.com) and start a game
+6. Navigate to [chess.com](https://chess.com) or [lichess.org](https://lichess.org) and start a game
 
 ## Project Structure
 
@@ -85,10 +85,14 @@ All modules share state through `window.TitanState`. Each module exposes its API
 
 ### How It Works
 
-1. **Board Detection** (`board.js`) — Scrapes chess.com's DOM to find the board element, reads piece positions via CSS classes (`.piece.wk.square-51`), and builds a FEN string. Side-to-move is guessed from last-move highlight squares. Castling rights are tracked by monitoring king/rook movement throughout the game.
+1. **Board Detection** (`board.js`) — Multi-site adapters scrape the board DOM and build a FEN string:
+   - **chess.com**: pieces like `.piece.wk.square-51`; side-to-move guessed from last-move highlight squares.
+   - **lichess / chessground**: `.cg-board-wrap` board, pieces read from role/square classes or `transform` positions; orientation from coordinate strips; side-to-move tracked by watching which piece lands on a previously-empty square (overridden by the analysis FEN box / running clock when present).
+   - **generic**: `data-square`/`data-piece` boards and chessboard.js-style images.
+   Castling rights are tracked the same way on every site.
 2. **Monitor Loop** (`content.js`) — Polls the board every 100ms, detects position changes and new games. Only triggers analysis on the player's turn. Clears arrows on opponent's turn. Resets castling tracking on new game.
 3. **Engine Analysis** (`engine.js`) — Sends the FEN to Stockfish via a Blob Worker. Levels 1000-2800 use `UCI_LimitStrength = true` to cap engine strength. Level 3000 disables this for full, unrestricted Stockfish power.
-4. **Rendering** (`drawing.js`) — Injects highlight divs and SVG arrows directly into the chess.com board DOM element. Uses the same percentage-based CSS transform system as chess.com's pieces, so positioning is pixel-perfect on both desktop and mobile.
+4. **Rendering** (`drawing.js`) — Injects highlight divs and SVG arrows directly into the board DOM element (site-agnostic percentage positioning), so it's pixel-perfect on chess.com, lichess, desktop and mobile.
 5. **Widget** (`widget.js`) — Floating dashboard with tabs (Engine, Info, Style, Arrow, Eval), draggable header, theme switching, and settings persistence.
 
 ### DOM Injection Rendering
@@ -212,7 +216,8 @@ The codebase is modular and well-commented. Each file has a block header explain
 
 ### Things to Watch Out For
 
-- **chess.com DOM changes** — They update their markup periodically. Board selectors in `board.js` may need updating.
+- **Site DOM changes** — chess.com and lichess update their markup periodically. Board selectors/parsers in `board.js` may need updating.
+- **Lichess move animations** — While a piece is sliding, its scanned square can be briefly wrong; it settles within a poll or two.
 - **CSS conflicts** — chess.com's styles are aggressive. Use `!important` in `widget.css` as needed.
 - **Blob Worker** — Don't change the Worker creation pattern in `engine.js`. It's the only way that works in MV3.
 - **Load order** — `state.js` must be first, `content.js` must be last.

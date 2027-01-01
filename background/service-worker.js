@@ -1,3 +1,6 @@
+// game sites the content script runs on (keep in sync with manifest.json)
+const GAME_URLS = ['*://*.chess.com/*', '*://*.lichess.org/*', '*://*.lichess1.org/*'];
+
 let currentElo = '1000';
 let arrowMode = 'highlight';
 let arrowColor = '#00f2ff';
@@ -21,7 +24,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === 'SET_ELO' && msg.elo) {
         currentElo = msg.elo;
         chrome.storage.local.set({ elo: msg.elo });
-        chrome.tabs.query({ url: '*://www.chess.com/*' }, (tabs) => {
+        chrome.tabs.query({ url: GAME_URLS }, (tabs) => {
             tabs.forEach(tab => {
                 chrome.tabs.sendMessage(tab.id, {
                     type: 'SET_ELO',
@@ -39,7 +42,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         chrome.storage.local.set({ arrowColor: msg.color });
         sendResponse({ success: true });
     } else if (msg.type === 'SET_EVAL_BAR') {
-        chrome.tabs.query({ url: '*://www.chess.com/*' }, (tabs) => {
+        chrome.tabs.query({ url: GAME_URLS }, (tabs) => {
             tabs.forEach(tab => {
                 chrome.tabs.sendMessage(tab.id, {
                     type: 'SET_EVAL_BAR',
@@ -49,7 +52,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         });
         sendResponse({ success: true });
     } else if (msg.type === 'SET_PLAY_STYLE') {
-        chrome.tabs.query({ url: '*://www.chess.com/*' }, (tabs) => {
+        chrome.tabs.query({ url: GAME_URLS }, (tabs) => {
             tabs.forEach(tab => {
                 chrome.tabs.sendMessage(tab.id, {
                     type: 'SET_PLAY_STYLE',
