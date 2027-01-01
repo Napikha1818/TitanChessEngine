@@ -1,5 +1,5 @@
 // ============================================================
-// titan-free :: stockfish WASM engine
+// titan-chess :: stockfish WASM engine
 // ============================================================
 //
 // this is the brain of the extension. we run stockfish entirely
@@ -116,6 +116,19 @@
         '3000': { skillLevel: 20, depth: 25, uciElo: 3200, errorRate: 0.0, movetime: 5000, unlimited: true }
     };
 
+    // play styles (STYLE tab) — unlocked for everyone.
+    // a style is a Stockfish Contempt value: contempt shifts how the
+    // engine values a draw relative to a win/loss at the root.
+    //   aggressive (positive): avoids draws, hunts winning chances
+    //   balanced   (null):     engine default (ELO 3000 keeps its
+    //                          Contempt 50, other levels stay at 0)
+    //   defensive  (negative): drawish — solidifies, prefers holding
+    const PLAY_STYLES = {
+        aggressive: { label: 'AGGRESSIVE', contempt: 70 },
+        balanced:   { label: 'BALANCED',   contempt: null },
+        defensive:  { label: 'DEFENSIVE',  contempt: -60 }
+    };
+
     // stuck analysis timeout — if analyzing stays true for >10s,
     // something went wrong (worker crash, no bestmove response).
     // we force-reset it so future analysis isn't permanently blocked.
@@ -137,7 +150,7 @@
             : 15000 + Math.max(0, cfg.depth - 10) * 1500;
         analyzeWatchdog = setTimeout(() => {
             if (T.analyzing) {
-                console.warn(`[TitanFree] analysis stuck for >${timeout/1000}s, force-resetting`);
+                console.warn(`[TitanChess] analysis stuck for >${timeout/1000}s, force-resetting`);
                 T.analyzing = false;
                 if (T.stockfishWorker) {
                     try {
@@ -216,6 +229,8 @@
                         T.stockfishWorker.postMessage('setoption name Hash value 16');
                         setElo(T.currentElo);
                         if (window.TitanWidget) window.TitanWidget.updateStatus(true);
+                    } else if (line.startsWith('info depth')) {
+                        handleInfoLine(line);
                     } else if (line.startsWith('bestmove')) {
                         if (ignoreNextBestmove > 0) {
                             // this bestmove is from a 'stop' command — discard it
@@ -224,20 +239,23 @@
                         }
                         const match = line.match(/bestmove ([a-h][1-8][a-h][1-8])/);
                         if (match) showMove(match[1]);
+                        // final eval push (the last info line may have been throttled)
+                        if (window.TitanWidget && window.TitanWidget.updateEvalDisplay) window.TitanWidget.updateEvalDisplay();
+                        if (window.TitanDraw && window.TitanDraw.updateEvalBar) window.TitanDraw.updateEvalBar();
                         T.analyzing = false;
                         clearAnalyzeWatchdog();
                     }
                 };
 
                 T.stockfishWorker.onerror = (err) => {
-                    console.error('[TitanFree] engine error', err);
+                    console.error('[TitanChess] engine error', err);
                     T.analyzing = false;
                     clearAnalyzeWatchdog();
                     if (window.TitanWidget) window.TitanWidget.updateStatus(false);
                     // attempt auto-restart after worker crash
                     T.stockfishWorker = null;
                     T.engineReady = false;
-                    console.warn('[TitanFree] attempting engine restart in 2s...');
+                    console.warn('[TitanChess] attempting engine restart in 2s...');
                     setTimeout(() => initEngine(), 2000);
                 };
 
@@ -251,7 +269,7 @@
                     if (T.engineReady) { clearInterval(uciInterval); return; }
                     if (uciRetries > 20) {
                         clearInterval(uciInterval);
-                        console.error('[TitanFree] engine failed to respond after 20 retries');
+                        console.error('[TitanChess] engine failed to respond after 20 retries');
                         if (window.TitanWidget) {
                             window.TitanWidget.updateStatus(false);
                             window.TitanWidget.showStatusNotification('ENGINE: FAILED TO START');
@@ -262,19 +280,68 @@
                     uciRetries++;
                 }, 500);
             }).catch(err => {
-                console.error('[TitanFree] failed to fetch engine files', err);
+                console.error('[TitanChess] failed to fetch engine files', err);
                 if (window.TitanWidget) {
                     window.TitanWidget.updateStatus(false);
                     window.TitanWidget.showStatusNotification('ENGINE: LOAD FAILED');
                 }
             });
         } catch (err) {
-            console.error('[TitanFree] engine init failed', err);
+            console.error('[TitanChess] engine init failed', err);
             if (window.TitanWidget) {
                 window.TitanWidget.updateStatus(false);
                 window.TitanWidget.showStatusNotification('ENGINE: INIT ERROR');
             }
         }
+    }
+
+    // ---- eval bar -------------------------------------------------------
+    // Stockfish streams `info depth N ... score cp/mate X` lines while
+    // searching. The score is from the side-to-move's point of view, so
+    // we flip the sign on Black-to-move positions to store White-relative
+    // values in T.evalScore. DOM updates are throttled (~12/s) — the CSS
+    // transition on the bar smooths out the steps in between.
+    let lastEvalPush = 0;
+
+    function handleInfoLine(line) {
+        const scoreMatch = line.match(/\bscore (cp|mate) (-?\d+)/);
+        if (!scoreMatch) return;
+        const depthMatch = line.match(/\bdepth (\d+)/);
+        let value = parseInt(scoreMatch[2], 10);
+        const turn = (T.currentFen || '').split(' ')[1];
+        if (turn === 'b') value = -value;
+        T.evalScore = {
+            kind: scoreMatch[1],
+            value, // White-relative: cp, or mate-in-N for White if signed +
+            depth: depthMatch ? parseInt(depthMatch[1], 10) : 0
+        };
+        const now = Date.now();
+        if (now - lastEvalPush < 80) return;
+        lastEvalPush = now;
+        if (window.TitanWidget && window.TitanWidget.updateEvalDisplay) window.TitanWidget.updateEvalDisplay();
+        if (window.TitanDraw && window.TitanDraw.updateEvalBar) window.TitanDraw.updateEvalBar();
+    }
+
+    // ---- play styles ----------------------------------------------------
+    // balanced leaves Contempt to the ELO config (50 at level 3000, engine
+    // default 0 elsewhere); aggressive/defensive override it. Called at
+    // the end of setElo()/applyCombatConfig() so the style always wins.
+    function applyStyleContempt() {
+        if (!T.engineReady || !T.stockfishWorker) return;
+        const style = PLAY_STYLES[T.playStyle];
+        if (!style || style.contempt === null) return;
+        T.stockfishWorker.postMessage(`setoption name Contempt value ${style.contempt}`);
+    }
+
+    function setPlayStyle(style) {
+        if (!PLAY_STYLES[style]) return;
+        T.playStyle = style;
+        if (style === 'balanced') {
+            // re-apply the ELO config so its Contempt (50 at 3000) is restored
+            if (T.combatMode) applyCombatConfig(); else setElo(T.currentElo);
+            return;
+        }
+        applyStyleContempt();
     }
 
     // apply elo settings to the running engine.
@@ -304,6 +371,7 @@
                 T.stockfishWorker.postMessage(`setoption name UCI_Elo value ${cfg.uciElo}`);
             }
             T.stockfishWorker.postMessage(`setoption name Skill Level value ${cfg.skillLevel}`);
+            applyStyleContempt();
         }
     }
 
@@ -368,6 +436,7 @@
                 T.stockfishWorker.postMessage(`setoption name UCI_Elo value ${cfg.uciElo}`);
             }
             T.stockfishWorker.postMessage(`setoption name Skill Level value ${cfg.skillLevel}`);
+            applyStyleContempt();
         }
     }
 
@@ -393,7 +462,7 @@
     }
 
     window.TitanEngine = {
-        ELO_LEVELS, ELO_LABELS, ELO_CONFIG, COMBAT_CONFIG,
-        initEngine, setElo, analyze, showMove, applyCombatConfig, preAnalyze
+        ELO_LEVELS, ELO_LABELS, ELO_CONFIG, COMBAT_CONFIG, PLAY_STYLES,
+        initEngine, setElo, analyze, showMove, applyCombatConfig, preAnalyze, setPlayStyle
     };
 })();

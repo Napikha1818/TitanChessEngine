@@ -1,5 +1,5 @@
 // ============================================================
-// titan-free :: board detection & FEN parser
+// titan-chess :: board detection & FEN parser
 // ============================================================
 //
 // this module handles all the chess.com DOM scraping:
@@ -174,7 +174,7 @@
 
         return `${fen} ${turn} ${castling} - 0 1`;
         } catch (err) {
-            console.error('[TitanFree] getFen error', err);
+            console.error('[TitanChess] getFen error', err);
             return null;
         }
     }

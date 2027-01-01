@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Titan Chess FREE",
-  "version": "1.0.0",
-  "description": "Free chess analysis with Stockfish engine - Trial version",
+  "name": "Titan Chess",
+  "version": "1.1.0",
+  "description": "Chess analysis with local Stockfish engine - all features unlocked",
   "permissions": ["storage", "activeTab"],
   "host_permissions": ["*://*.chess.com/*"],
   "background": {

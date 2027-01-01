@@ -1,5 +1,5 @@
 // ============================================================
-// titan-free :: main entry point
+// titan-chess :: main entry point
 // ============================================================
 //
 // this is the last file loaded (see manifest.json content_scripts
@@ -85,6 +85,8 @@
                 T.boardElement = T.boardCache = T.playerColor = T.myTurnColor = null;
                 T.moveQueue = [];
                 T.pendingArrows = [];
+                T.evalScore = null;
+                if (W.updateEvalDisplay) W.updateEvalDisplay();
                 // reset castling tracking for the new game
                 T.castleWhiteKingMoved = T.castleBlackKingMoved = false;
                 T.castleWhiteRookAMoved = T.castleWhiteRookHMoved = false;
@@ -134,7 +136,7 @@
                 Eng.analyze(fen);
             }
         } catch (err) {
-            console.error('[TitanFree] monitor error', err);
+            console.error('[TitanChess] monitor error', err);
         }
     }
 
@@ -169,16 +171,30 @@
             chrome.storage.local.set({ arrowColor: msg.color });
             if (T.arrows.length) D.draw(true);
         }
+        else if (msg.type === 'SET_EVAL_BAR') {
+            T.evalBarEnabled = !!msg.enabled;
+            chrome.storage.local.set({ evalBarEnabled: T.evalBarEnabled });
+            if (W.syncEvalUi) W.syncEvalUi(T.evalBarEnabled);
+            if (W.updateEvalDisplay) W.updateEvalDisplay();
+            if (D.updateEvalBar) D.updateEvalBar();
+        }
+        else if (msg.type === 'SET_PLAY_STYLE' && msg.style) {
+            Eng.setPlayStyle(msg.style);
+            chrome.storage.local.set({ playStyle: T.playStyle });
+            if (W.updateInfoDisplay) W.updateInfoDisplay();
+        }
         return true; // required for async message handling
     });
 
     // === BOOT ===
     // load saved settings first, then start the engine.
     // engine init is async (fetches WASM, creates blob worker).
-    chrome.storage.local.get(['arrowColor', 'elo', 'arrowMode'], (r) => {
+    chrome.storage.local.get(['arrowColor', 'elo', 'arrowMode', 'playStyle', 'evalBarEnabled'], (r) => {
         if (r.arrowColor) T.arrowColor = r.arrowColor;
         if (r.arrowMode) T.arrowMode = r.arrowMode;
         if (r.elo) T.currentElo = r.elo;
+        if (r.evalBarEnabled !== undefined) T.evalBarEnabled = !!r.evalBarEnabled;
+        if (r.playStyle && Eng.PLAY_STYLES && Eng.PLAY_STYLES[r.playStyle]) T.playStyle = r.playStyle;
         Eng.initEngine();
     });
 

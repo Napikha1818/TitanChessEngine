@@ -7,17 +7,15 @@
         '2800': 'SUPER GM', '3000': 'STOCKFISH'
     };
 
-    // Load current ELO
-    chrome.storage.local.get(['elo'], (result) => {
-        const eloEl = document.getElementById('currentElo');
-        if (eloEl && result.elo) {
-            const label = ELO_LABELS[result.elo] || 'CUSTOM';
-            eloEl.textContent = `${result.elo} (${label})`;
-        }
-    });
-
-    // Upgrade button
-    document.getElementById('upgradeBtn').addEventListener('click', () => {
-        chrome.tabs.create({ url: 'https://titanchess.online' });
-    });
+    // Load current ELO (guarded so the popup markup also renders in a
+    // plain browser preview where the extension APIs don't exist).
+    if (window.chrome && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.get(['elo'], (result) => {
+            const eloEl = document.getElementById('currentElo');
+            if (eloEl && result.elo) {
+                const label = ELO_LABELS[result.elo] || 'CUSTOM';
+                eloEl.textContent = `${result.elo} (${label})`;
+            }
+        });
+    }
 })();

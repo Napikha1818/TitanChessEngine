@@ -1,5 +1,5 @@
 // ============================================================
-// titan-free :: move visualization (DOM injection)
+// titan-chess :: move visualization (DOM injection)
 // ============================================================
 //
 // renders move suggestions directly inside the chess.com board
@@ -29,6 +29,20 @@
 
     // container for our injected elements, lives inside the board
     let overlayContainer = null;
+
+    // eval bar elements (created lazily inside the overlay so they
+    // track the board with zero pixel math)
+    let evalBarEl = null;
+    let evalFillEl = null;
+
+    // win probability (0-100) for White from a White-relative score.
+    // logistic curve (same shape Lichess uses); mate scores saturate.
+    function whiteWinPercent(score) {
+        if (!score) return 50;
+        if (score.kind === 'mate') return score.value > 0 ? 100 : 0;
+        const cp = Math.max(-1500, Math.min(1500, score.value));
+        return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+    }
 
     // convert algebraic square (e.g. 'e4') to chess.com's
     // percentage-based coordinates for CSS transform.
@@ -137,10 +151,11 @@
             const container = ensureOverlay();
             if (!container) return;
 
-            // clear previous elements
-            container.innerHTML = '';
+            // clear previous arrows/highlights only — the eval bar
+            // lives in the same container and must survive redraws
+            container.querySelectorAll('.titan-arrow, .titan-highlight').forEach(el => el.remove());
 
-            if (!T.arrows.length) return;
+            if (!T.arrows.length) { updateEvalBar(); return; }
 
             const orientation = B.getPlayerColor() === 'w' ? 'white' : 'black';
             const color = T.arrowColor || '#00f2ff';
@@ -162,14 +177,54 @@
                     if (arrowEl) container.appendChild(arrowEl);
                 }
             });
+            updateEvalBar();
         } catch (err) {
-            console.error('[TitanFree] draw error', err);
+            console.error('[TitanChess] draw error', err);
         }
     }
 
     function clearArrows() {
         T.arrows = [];
-        if (overlayContainer) overlayContainer.innerHTML = '';
+        if (overlayContainer) {
+            overlayContainer.querySelectorAll('.titan-arrow, .titan-highlight').forEach(el => el.remove());
+        }
+    }
+
+    // slim vertical eval bar pinned to the board's left edge.
+    // the fill rises from the bottom by the player's win percent, so
+    // "your color at the bottom" matches your pieces' side. height is
+    // transitioned in CSS, which is what makes the bar feel smooth.
+    // safe to call on every info line — it only touches styles.
+    function updateEvalBar() {
+        try {
+            if (!T.evalBarEnabled) {
+                if (evalBarEl) evalBarEl.style.display = 'none';
+                return;
+            }
+            const container = ensureOverlay();
+            if (!container) return;
+
+            if (!evalBarEl || evalBarEl.parentNode !== container) {
+                evalBarEl = document.createElement('div');
+                evalBarEl.className = 'titan-evalbar';
+                evalFillEl = document.createElement('div');
+                evalFillEl.className = 'titan-evalbar-fill';
+                evalBarEl.appendChild(evalFillEl);
+                container.appendChild(evalBarEl);
+            }
+            evalBarEl.style.display = 'block';
+
+            const playerIsWhite = B.getPlayerColor() === 'w';
+            const whitePct = whiteWinPercent(T.evalScore);
+            const playerPct = playerIsWhite ? whitePct : 100 - whitePct;
+
+            // track shows the opponent's color, fill the player's.
+            evalBarEl.style.background = playerIsWhite ? '#2b2b2b' : '#e8e8e8';
+            evalFillEl.style.background = playerIsWhite ? '#f5f5f5' : '#161616';
+            evalFillEl.style.height = playerPct.toFixed(1) + '%';
+        } catch (err) {
+            console.error('[TitanChess] eval bar error', err);
+        }
     }
 
     // init is now a no-op — no canvas needed.
@@ -179,5 +234,5 @@
         // actual init happens on first draw() call via ensureOverlay()
     }
 
-    window.TitanDraw = { draw, clearArrows, initCanvas };
+    window.TitanDraw = { draw, clearArrows, initCanvas, updateEvalBar };
 })();

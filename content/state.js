@@ -1,5 +1,5 @@
 // ============================================================
-// titan-free :: shared runtime state
+// titan-chess :: shared runtime state
 // ============================================================
 //
 // every module reads and writes to this object. if you're adding
@@ -28,6 +28,18 @@ window.TitanState = {
     // display preferences (persisted in chrome.storage)
     arrowColor: '#00f2ff',
     arrowMode: 'arrow',   // 'arrow' or 'highlight'
+
+    // play style (persisted) — 'balanced' | 'aggressive' | 'defensive'
+    // maps to a Stockfish Contempt value in engine.js (PLAY_STYLES).
+    playStyle: 'balanced',
+
+    // eval bar (unlocked for everyone) — persisted toggle.
+    // evalScore is the latest score parsed from Stockfish `info`
+    // lines, normalized to White's point of view:
+    //   { kind: 'cp',   value: centipawns for White, depth }
+    //   { kind: 'mate', value: mate-in moves for White (signed), depth }
+    evalBarEnabled: true,
+    evalScore: null,
 
     // board DOM references (cached to avoid re-querying every 100ms)
     boardElement: null,

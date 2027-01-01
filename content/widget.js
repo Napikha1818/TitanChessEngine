@@ -1,5 +1,5 @@
 // ============================================================
-// titan-free :: floating widget UI
+// titan-chess :: floating widget UI
 // ============================================================
 //
 // this is the main dashboard that floats on top of chess.com.
@@ -60,6 +60,32 @@
         if (widget) widget.setAttribute('data-theme', theme || 'dark');
     }
 
+    // reflect T.evalBarEnabled on every eval control (toggle cards,
+    // toolbar icon, info tab) — used by the click handlers and by
+    // loadWidgetSettings() so the UI never drifts from the state.
+    function syncEvalUi(enabled) {
+        const widget = document.getElementById('titan-widget');
+        if (!widget) return;
+        widget.querySelectorAll('.eval-toggle-card').forEach(c => {
+            c.classList.toggle('active', c.dataset.eval === String(enabled));
+        });
+        const toolIcon = widget.querySelector('.tool-icon[data-tool="eval"]');
+        if (toolIcon) toolIcon.classList.toggle('active', enabled);
+        const live = widget.querySelector('#eval-live');
+        if (live) live.classList.toggle('disabled', !enabled);
+    }
+
+    // single entry point for toggling the eval bar: state, storage,
+    // board bar, widget bar, and info tab all follow from here.
+    function setEvalEnabled(enabled) {
+        T.evalBarEnabled = enabled;
+        chrome.storage.local.set({ evalBarEnabled: enabled });
+        syncEvalUi(enabled);
+        if (D.updateEvalBar) D.updateEvalBar();
+        updateEvalDisplay();
+        updateInfoDisplay();
+    }
+
     // build and inject the entire widget into the page.
     // this is one big HTML template — not pretty, but it works
     // and avoids any build tooling or framework dependency.
@@ -87,7 +113,7 @@
         widget.innerHTML = `
             <div class="widget-status connected" id="widget-status-dot"></div>
             <div class="widget-header">
-                <div class="widget-title">TITAN FREE</div>
+                <div class="widget-title">TITAN CHESS</div>
                 <button class="widget-minimize" title="Minimize">−</button>
             </div>
             <div class="widget-body">
@@ -157,27 +183,30 @@
                                 <div class="info-section-body">
                                     <div class="info-row"><div class="info-label">ARROW MODE</div><div class="info-value" id="info-arrow-mode">Arrow</div></div>
                                     <div class="info-row"><div class="info-label">ARROW COLOR</div><div class="info-value" id="info-arrow-color"><span class="color-indicator" style="background:#00f2ff;"></span><span>Cyan</span></div></div>
-                                    <div class="info-row"><div class="info-label">EVAL BAR</div><div class="info-value premium-locked">🔒 Premium</div></div>
-                                    <div class="info-row"><div class="info-label">VERSION</div><div class="info-value"><span class="info-version-badge"><span class="info-version-dot"></span>FREE v1.0</span></div></div>
+                                    <div class="info-row"><div class="info-label">EVAL BAR</div><div class="info-value" id="info-eval-bar">On</div></div>
+                                    <div class="info-row"><div class="info-label">PLAY STYLE</div><div class="info-value" id="info-play-style">Balanced</div></div>
+                                    <div class="info-row"><div class="info-label">VERSION</div><div class="info-value"><span class="info-version-badge"><span class="info-version-dot"></span>v1.1</span></div></div>
                                 </div>
                             </div>
                             <div class="info-section" style="background:transparent;border:none;">
-                                <div class="info-upgrade-card">
-                                    <div class="info-upgrade-content">
-                                        <div class="info-upgrade-icon">⭐</div>
-                                        <div class="info-upgrade-title">UPGRADE TO PREMIUM</div>
-                                        <div class="info-upgrade-desc">ELO 2500 · Eval Bar · Titan_Chess Engines<br>Play Styles · Advanced Features</div>
-                                        <div class="info-upgrade-btn" id="info-upgrade-link">VISIT STORE</div>
-                                    </div>
+                                <div class="info-unlocked-card">
+                                    <div class="info-unlocked-icon">♞</div>
+                                    <div class="info-unlocked-title">ALL FEATURES UNLOCKED</div>
+                                    <div class="info-unlocked-desc">ELO 1000–3000 · Eval Bar · Play Styles<br>Local Stockfish · No account needed</div>
                                 </div>
                             </div>
                         </div>
                     </div>
-                    <!-- STYLE tab: locked in free version -->
+                    <!-- STYLE tab: play style presets (Stockfish Contempt) -->
                     <div class="tab-content" data-content="style" style="display:none">
-                        <div class="style-info">
-                            <div class="info-text">🔒 Premium Only</div>
-                            <div class="info-subtext">Play styles available in Premium version.<br>Aggressive, Defensive, Balanced & more.</div>
+                        <div class="arrow-section">
+                            <div class="section-label">PLAY STYLE</div>
+                            <div class="play-style-grid">
+                                <div class="play-style-card" data-style="aggressive"><div class="play-style-icon">🔥</div><div class="play-style-title">AGGRESSIVE</div><div class="play-style-desc">Hunts wins,<br>avoids draws</div></div>
+                                <div class="play-style-card active" data-style="balanced"><div class="play-style-icon">⚖️</div><div class="play-style-title">BALANCED</div><div class="play-style-desc">Solid,<br>engine default</div></div>
+                                <div class="play-style-card" data-style="defensive"><div class="play-style-icon">🛡️</div><div class="play-style-title">DEFENSIVE</div><div class="play-style-desc">Drawish,<br>stays solid</div></div>
+                            </div>
+                            <div class="style-note">Changes how the engine values draws vs. winning chances.</div>
                         </div>
                     </div>
                     <!-- ARROW tab: mode + color selection -->
@@ -200,13 +229,18 @@
                             </div>
                         </div>
                     </div>
-                    <!-- EVAL tab: locked + theme picker -->
+                    <!-- EVAL tab: eval bar toggle + live score + theme picker -->
                     <div class="tab-content" data-content="eval" style="display:none">
                         <div class="eval-section">
                             <div class="section-label">EVALUATION BAR</div>
                             <div class="eval-toggle-grid">
-                                <div class="eval-toggle-card active" data-eval="false"><div class="eval-toggle-icon">🔒</div><div class="eval-toggle-title">LOCKED</div><div class="eval-toggle-desc">Premium only</div></div>
-                                <div class="eval-toggle-card" data-eval="true" style="opacity:0.4;cursor:not-allowed;"><div class="eval-toggle-icon">✅</div><div class="eval-toggle-title">ON</div><div class="eval-toggle-desc">Premium only</div></div>
+                                <div class="eval-toggle-card" data-eval="false"><div class="eval-toggle-icon">🌙</div><div class="eval-toggle-title">OFF</div><div class="eval-toggle-desc">Hide board bar</div></div>
+                                <div class="eval-toggle-card active" data-eval="true"><div class="eval-toggle-icon">📊</div><div class="eval-toggle-title">ON</div><div class="eval-toggle-desc">Show board bar</div></div>
+                            </div>
+                            <div class="eval-live" id="eval-live">
+                                <div class="eval-live-bar"><div class="eval-live-fill" id="eval-live-fill"></div></div>
+                                <div class="eval-live-meta"><span class="eval-live-score" id="eval-score">—</span><span class="eval-live-depth" id="eval-depth"></span></div>
+                                <div class="eval-live-caption">From your side · + means you're better</div>
                             </div>
                         </div>
                         <div class="eval-section">
@@ -226,14 +260,13 @@
                     <div class="tool-icon" data-tool="highlight" title="Highlight Mode">🔆</div>
                     <div class="tool-icon active" data-tool="arrow" title="Arrow Mode">➜</div>
                     <div class="tool-icon" data-tool="color" title="Arrow Color">🎨</div>
-                    <div class="tool-icon" data-tool="eval" title="Eval Bar (Premium)" style="opacity:0.4;">📊</div>
+                    <div class="tool-icon active" data-tool="eval" title="Eval Bar">📊</div>
                     <div class="tool-icon" data-tool="theme" title="Themes">🌈</div>
                     <div class="tool-icon" data-tool="settings" title="Settings">⚙️</div>
-                    <div class="tool-icon" data-tool="upgrade" title="Upgrade to Premium">⭐</div>
                 </div>
             </div>
             <!-- advanced settings overlay (theme + color pickers) -->
-            <div class="widget-advanced" id="widget-advanced" style="display: none;">
+            <div class="widget-advanced" id="widget-advanced">
                 <div class="advanced-header">
                     <div class="advanced-title">ADVANCED SETTINGS</div>
                     <button class="advanced-close">×</button>
@@ -276,6 +309,7 @@
             const widget = document.getElementById('titan-widget');
             const header = widget.querySelector('.widget-header');
             let isDragging = false, startX, startY, startLeft, startTop;
+            let rafId = null, pendingX = 0, pendingY = 0;
 
             function onStart(x, y) {
                 isDragging = true;
@@ -285,15 +319,28 @@
                 startLeft = rect.left; startTop = rect.top;
             }
 
+            // position writes are batched into requestAnimationFrame so
+            // mousemove bursts don't force layout more than once/frame —
+            // this is what makes the drag feel glued to the cursor.
             function onMove(x, y) {
                 if (!isDragging) return;
-                widget.style.left = (startLeft + x - startX) + 'px';
-                widget.style.top = (startTop + y - startY) + 'px';
-                widget.style.right = 'auto';
+                pendingX = x; pendingY = y;
+                if (rafId !== null) return;
+                rafId = requestAnimationFrame(() => {
+                    rafId = null;
+                    if (!isDragging) return;
+                    widget.style.left = (startLeft + pendingX - startX) + 'px';
+                    widget.style.top = (startTop + pendingY - startY) + 'px';
+                    widget.style.right = 'auto';
+                });
             }
 
             function onEnd() {
-                if (isDragging) { isDragging = false; widget.classList.remove('dragging'); }
+                if (isDragging) {
+                    isDragging = false;
+                    widget.classList.remove('dragging');
+                    if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+                }
             }
 
             // Mouse events
@@ -338,6 +385,9 @@
             const eloLabel = widget.querySelector('#elo-label');
             if (eloValue) eloValue.textContent = Eng.ELO_LEVELS[currentEloIndex];
             if (eloLabel) eloLabel.textContent = Eng.ELO_LABELS[currentEloIndex];
+            // replay the pop animation on every change (reflow restarts it)
+            const eloDisplay = widget.querySelector('.elo-display');
+            if (eloDisplay) { eloDisplay.classList.remove('pop'); void eloDisplay.offsetWidth; eloDisplay.classList.add('pop'); }
             Eng.setElo(String(Eng.ELO_LEVELS[currentEloIndex]));
             chrome.storage.local.set({ elo: String(Eng.ELO_LEVELS[currentEloIndex]) });
             D.clearArrows();
@@ -359,11 +409,19 @@
         });
 
         // minimize: collapses the widget body, keeps header visible
-        widget.querySelector('.widget-minimize').addEventListener('click', () => widget.classList.toggle('minimized'));
+        const minimizeBtn = widget.querySelector('.widget-minimize');
+        if (minimizeBtn) minimizeBtn.addEventListener('click', function () {
+            const minimized = widget.classList.toggle('minimized');
+            this.textContent = minimized ? '+' : '−';
+        });
 
-        // hide: fully hides the widget (user needs to reload page to get it back)
+        // hide: fade/scale out smoothly, then fully hide the widget
+        // (user needs to reload page to get it back)
         const hideBtn = widget.querySelector('#hide-btn');
-        if (hideBtn) hideBtn.addEventListener('click', () => widget.classList.add('hidden'));
+        if (hideBtn) hideBtn.addEventListener('click', () => {
+            widget.classList.add('hiding');
+            setTimeout(() => { widget.classList.remove('hiding'); widget.classList.add('hidden'); }, 260);
+        });
 
         // auto mode toggle: when active, engine analyzes automatically
         const autoBtn = widget.querySelector('#auto-btn');
@@ -375,7 +433,7 @@
         // mode switching: account / combat / threat
         // these are mutually exclusive — clicking one deactivates the others.
         // combat mode uses COMBAT_CONFIG (higher depth/skill).
-        // threat mode is a placeholder in free version.
+        // threat mode currently behaves like account mode.
         // account mode is the default (normal elo-limited play).
         widget.querySelectorAll('.mode-btn').forEach(btn => {
             btn.addEventListener('click', function () {
@@ -439,8 +497,8 @@
         // bottom toolbar: quick actions without switching tabs.
         // highlight/arrow toggle the draw mode.
         // color cycles through the 5 preset colors.
+        // eval toggles the board eval bar.
         // theme/settings open the advanced panel.
-        // upgrade opens the store in a new tab.
         widget.querySelectorAll('.tool-icon[data-tool]').forEach(icon => {
             icon.addEventListener('click', function () {
                 const tool = this.dataset.tool;
@@ -453,7 +511,8 @@
                     if (T.arrows.length) D.draw(true);
                     updateInfoDisplay();
                 } else if (tool === 'eval') {
-                    showStatusNotification('EVAL BAR: PREMIUM ONLY');
+                    setEvalEnabled(!T.evalBarEnabled);
+                    showStatusNotification(`EVAL BAR: ${T.evalBarEnabled ? 'ON' : 'OFF'}`);
                 } else if (tool === 'color') {
                     // cycle through colors on each click
                     const colors = ['#00f2ff', '#00ff88', '#ff00ff', '#ffff00', '#ff8800'];
@@ -467,18 +526,17 @@
                     updateInfoDisplay();
                 } else if (tool === 'theme' || tool === 'settings') {
                     const panel = widget.querySelector('#widget-advanced');
-                    if (panel) panel.style.display = 'block';
-                } else if (tool === 'upgrade') {
-                    window.open('https://titanchess.online', '_blank');
+                    if (panel) panel.classList.add('open');
                 }
             });
         });
 
-        // advanced panel open/close
+        // advanced panel open/close (class-based so CSS can transition it)
+        const advPanel = widget.querySelector('#widget-advanced');
         const advClose = widget.querySelector('.advanced-close');
-        if (advClose) advClose.addEventListener('click', () => widget.querySelector('#widget-advanced').style.display = 'none');
+        if (advClose) advClose.addEventListener('click', () => advPanel && advPanel.classList.remove('open'));
         const advBtn = widget.querySelector('#advanced-btn');
-        if (advBtn) advBtn.addEventListener('click', () => widget.querySelector('#widget-advanced').style.display = 'block');
+        if (advBtn) advBtn.addEventListener('click', () => advPanel && advPanel.classList.add('open'));
 
         // theme selection from advanced panel.
         // syncs with the compact theme cards in the eval tab too.
@@ -557,21 +615,35 @@
             });
         });
 
-        // eval toggle cards — locked in free version
+        // eval toggle cards (EVAL tab)
         widget.querySelectorAll('.eval-toggle-card').forEach(card => {
-            card.addEventListener('click', () => showStatusNotification('EVAL BAR: PREMIUM ONLY'));
+            card.addEventListener('click', function () {
+                const enabled = this.dataset.eval === 'true';
+                setEvalEnabled(enabled);
+                showStatusNotification(`EVAL BAR: ${enabled ? 'ON' : 'OFF'}`);
+            });
         });
 
-        // upgrade link in info tab
-        const upgradeLink = widget.querySelector('#info-upgrade-link');
-        if (upgradeLink) upgradeLink.addEventListener('click', () => window.open('https://titanchess.online', '_blank'));
+        // play style cards (STYLE tab) — applied to the engine as a
+        // Contempt value via Eng.setPlayStyle(), persisted for next load.
+        widget.querySelectorAll('.play-style-card').forEach(card => {
+            card.addEventListener('click', function () {
+                T.playStyle = this.dataset.style;
+                widget.querySelectorAll('.play-style-card').forEach(c => c.classList.remove('active'));
+                this.classList.add('active');
+                Eng.setPlayStyle(T.playStyle);
+                chrome.storage.local.set({ playStyle: T.playStyle });
+                showStatusNotification(`PLAY STYLE: ${(Eng.PLAY_STYLES[T.playStyle] || {}).label || T.playStyle.toUpperCase()}`);
+                updateInfoDisplay();
+            });
+        });
     }
 
     // restore saved preferences from chrome.storage.
     // runs once after widget creation. if you add a new
     // persisted setting, load it here and apply it to the UI.
     function loadWidgetSettings() {
-        chrome.storage.local.get(['elo', 'arrowMode', 'arrowColor', 'theme', 'engineMode', 'queueMode'], (result) => {
+        chrome.storage.local.get(['elo', 'arrowMode', 'arrowColor', 'theme', 'engineMode', 'queueMode', 'playStyle', 'evalBarEnabled'], (result) => {
             const widget = document.getElementById('titan-widget');
             if (!widget) return;
 
@@ -623,6 +695,20 @@
                 updateQueueDisplay();
             }
 
+            // restore play style (default: balanced). setPlayStyle()
+            // stores it on T even before the engine is ready — setElo()
+            // applies the Contempt value once Stockfish answers uciok.
+            if (result.playStyle && Eng.PLAY_STYLES[result.playStyle]) {
+                T.playStyle = result.playStyle;
+                Eng.setPlayStyle(T.playStyle);
+                widget.querySelectorAll('.play-style-card').forEach(c => c.classList.toggle('active', c.dataset.style === T.playStyle));
+            }
+
+            // restore eval bar (default: on — it's unlocked for everyone)
+            T.evalBarEnabled = result.evalBarEnabled !== false;
+            syncEvalUi(T.evalBarEnabled);
+            if (D.updateEvalBar) D.updateEvalBar();
+
             // restore theme (default: dark)
             const theme = result.theme || 'dark';
             applyTheme(theme);
@@ -632,6 +718,7 @@
             if (themeCard) { widget.querySelectorAll('.theme-card').forEach(c => c.classList.remove('active')); themeCard.classList.add('active'); }
 
             updateInfoDisplay();
+            updateEvalDisplay();
         });
     }
 
@@ -648,16 +735,19 @@
         if (statusText) statusText.textContent = connected ? 'Connected' : 'Disconnected';
     }
 
-    // toast notification that appears briefly at the top of the page.
-    // auto-removes after 2 seconds. only one visible at a time.
+    // toast notification pill at the bottom of the screen.
+    // auto-removes after 2 seconds. only one visible at a time —
+    // a new message cancels the old timer instead of stacking.
+    let toastTimer = null;
     function showStatusNotification(text) {
         const existing = document.querySelector('.status-notification');
         if (existing) existing.remove();
+        if (toastTimer) clearTimeout(toastTimer);
         const el = document.createElement('div');
         el.className = 'status-notification';
         el.innerHTML = `<div class="status-notification-text">${text}</div>`;
         document.body.appendChild(el);
-        setTimeout(() => el.remove(), 2000);
+        toastTimer = setTimeout(() => el.remove(), 2000);
     }
 
     // refresh the INFO tab with current values.
@@ -674,6 +764,57 @@
             const names = { '#00f2ff': 'Cyan', '#00ff88': 'Green', '#ff00ff': 'Magenta', '#ffff00': 'Yellow', '#ff8800': 'Orange' };
             infoColor.innerHTML = `<span class="color-indicator" style="background:${T.arrowColor};"></span><span>${names[T.arrowColor] || 'Custom'}</span>`;
         }
+        const infoEval = widget.querySelector('#info-eval-bar');
+        if (infoEval) infoEval.textContent = T.evalBarEnabled ? 'On' : 'Off';
+        const infoStyle = widget.querySelector('#info-play-style');
+        if (infoStyle) {
+            const label = ((Eng.PLAY_STYLES || {})[T.playStyle] || {}).label || 'BALANCED';
+            infoStyle.textContent = label.charAt(0) + label.slice(1).toLowerCase();
+        }
+    }
+
+    // win probability (0-100) for White from a White-relative score —
+    // same logistic curve as the board eval bar in drawing.js.
+    function evalWhitePct(score) {
+        if (!score) return 50;
+        if (score.kind === 'mate') return score.value > 0 ? 100 : 0;
+        const cp = Math.max(-1500, Math.min(1500, score.value));
+        return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+    }
+
+    // refresh the live eval readout in the EVAL tab. called (throttled)
+    // by engine.js on every Stockfish info line. Player-relative: the
+    // fill grows from the left in the player's color and the score is
+    // signed from the player's point of view (+ = you're better).
+    function updateEvalDisplay() {
+        const widget = document.getElementById('titan-widget');
+        if (!widget) return;
+        const fill = widget.querySelector('#eval-live-fill');
+        const bar = widget.querySelector('.eval-live-bar');
+        const scoreEl = widget.querySelector('#eval-score');
+        const depthEl = widget.querySelector('#eval-depth');
+        const score = T.evalScore;
+        const playerIsWhite = B.getPlayerColor() === 'w';
+        const playerPct = playerIsWhite ? evalWhitePct(score) : 100 - evalWhitePct(score);
+
+        if (bar) bar.style.background = playerIsWhite ? '#2b2b2b' : '#e8e8e8';
+        if (fill) {
+            fill.style.background = playerIsWhite ? '#f5f5f5' : '#161616';
+            fill.style.width = playerPct.toFixed(1) + '%';
+        }
+        if (scoreEl) {
+            if (!T.evalBarEnabled) {
+                scoreEl.textContent = 'OFF';
+            } else if (!score) {
+                scoreEl.textContent = '—';
+            } else {
+                const v = playerIsWhite ? score.value : -score.value;
+                scoreEl.textContent = score.kind === 'mate'
+                    ? (v > 0 ? 'M' + v : v < 0 ? '-M' + Math.abs(v) : 'M0')
+                    : ((v >= 0 ? '+' : '') + (v / 100).toFixed(2));
+            }
+        }
+        if (depthEl) depthEl.textContent = (T.evalBarEnabled && score) ? 'depth ' + score.depth : '';
     }
 
     // update the queue button text to show move count
@@ -687,6 +828,6 @@
     // public API — other modules call these to update the widget
     window.TitanWidget = {
         createFloatingWidget, updateStatus, showStatusNotification,
-        updateInfoDisplay, updateQueueDisplay
+        updateInfoDisplay, updateQueueDisplay, updateEvalDisplay, syncEvalUi
     };
 })();

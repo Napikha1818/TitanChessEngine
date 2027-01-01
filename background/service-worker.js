@@ -48,6 +48,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             });
         });
         sendResponse({ success: true });
+    } else if (msg.type === 'SET_PLAY_STYLE') {
+        chrome.tabs.query({ url: '*://www.chess.com/*' }, (tabs) => {
+            tabs.forEach(tab => {
+                chrome.tabs.sendMessage(tab.id, {
+                    type: 'SET_PLAY_STYLE',
+                    style: msg.style
+                }).catch(() => {});
+            });
+        });
+        sendResponse({ success: true });
     } else if (msg.type === 'GET_STATUS') {
         sendResponse({ ready: true, elo: currentElo });
     }
