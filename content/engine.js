@@ -422,6 +422,12 @@
                 depth: depthMatch ? parseInt(depthMatch[1], 10) : 0
             };
         }
+        // evalScore must be the BEST line's score, not whichever
+        // MultiPV line arrived last (Stockfish emits multipv 1..3
+        // per depth — taking every line would leave the 3rd-best
+        // candidate's eval in the badge and the eval bar)
+        const topMatch = line.match(/\bmultipv (\d+)/);
+        if (topMatch && topMatch[1] !== '1') return;
         const turn = (T.currentFen || '').split(' ')[1];
         if (turn === 'b') value = -value;
         T.evalScore = {
@@ -597,20 +603,25 @@
     // material given up by a move: a sacrifice only counts when
     // the moved piece lands en prise to a cheaper attacker —
     // a pawn push or a safe capture gives nothing up. returns
-    // movedValue - capturedValue when en prise, else 0.
-    function sacrificeOfMove(move) {
-        if (!T.lastPos || !move || move.length < 4) return 0;
+    // { net, offered }: net = movedValue - capturedValue,
+    // offered = the value of the piece being risked (0 if safe).
+    function sacrificeInfo(move) {
+        const none = { net: 0, offered: 0 };
+        if (!T.lastPos || !move || move.length < 4) return none;
         const idxOf = sq => (7 - (parseInt(sq[1]) - 1)) * 8 + 'abcdefgh'.indexOf(sq[0]);
         const moving = T.lastPos[idxOf(move.substring(0, 2))];
-        if (!moving) return 0;
+        if (!moving) return none;
         const movedIsWhite = moving === moving.toUpperCase();
         const movedVal = PIECE_VALUES[moving.toUpperCase()] || 0;
-        if (!movedVal || movedVal >= 100) return 0;
+        if (!movedVal || movedVal >= 100) return none;
         const attackers = attackersOf(idxOf(move.substring(2, 4)), !movedIsWhite);
-        if (!attackers.length) return 0;
-        if (movedVal <= Math.min(...attackers)) return 0;
+        if (!attackers.length) return none;
+        if (movedVal <= Math.min(...attackers)) return none;
         const captured = T.lastPos[idxOf(move.substring(2, 4))];
-        return movedVal - (captured ? (PIECE_VALUES[captured.toUpperCase()] || 0) : 0);
+        return {
+            net: movedVal - (captured ? (PIECE_VALUES[captured.toUpperCase()] || 0) : 0),
+            offered: movedVal
+        };
     }
 
     // eval gap between the best and second candidate (share-cp
@@ -621,21 +632,42 @@
         return candidateShareCp(c[0]) - candidateShareCp(c[1]);
     }
 
-    // destination badge for the top move. tiers are earned, not
-    // gifted for a big eval alone (the old logic labeled any
-    // mundane move in a winning position "brilliant", and any
-    // decent move "great"). thresholds are deliberately strict:
-    //   !! brilliant — a big real sacrifice (>=3 material) while
-    //      staying fine, or the ONLY good move (gap >= 5 pawns to
-    //      the runner-up) in a not-yet-crushing position
-    //   !  great — a mating move, a >=2 material sacrifice, or a
-    //      near-only move (gap >= 3.5 pawns) in a live position
-    //   ★  best — the engine's move keeping a clear edge
-    //   •  neutral — everything else (eval shown as-is)
-    // winning by a landslide downgrades gap-based tiers to best:
-    // when you're +4, almost any move is fine — nothing is earned.
-    // heuristic approximation of chess.com classes, not the real thing.
-    function buildDestBadge(move) {
+    // expected-points (win probability, 0..1) for a candidate's
+    // score from the player's point of view — the same logistic
+    // curve chess.com's Classification V2 uses to grade moves.
+    function playerEP(kind, whiteValue) {
+        const v = playerScoreOf(kind, whiteValue); // player POV: cp or mate-in-N
+        if (kind === 'mate') {
+            const n = Math.min(Math.abs(v), 25);
+            return v > 0
+                ? Math.max(0.9, 1 - 0.004 * n)
+                : Math.min(0.09, Math.max(0.01, 0.004 * n));
+        }
+        const cp = Math.max(-1500, Math.min(1500, v));
+        return 1 / (1 + Math.exp(-0.00368208 * cp));
+    }
+
+    // destination badge, following chess.com Classification V2:
+    //   !! brilliant — the best move is a sound PIECE sacrifice
+    //      (a minor piece or better offered, net >= 2 pawns; pawn
+    //      offers never count), you're not worse after it, and
+    //      you weren't already completely winning without it
+    //      (runner-up EP < 0.85). Pawn-only "only good moves" are
+    //      Great on chess.com, never Brilliant.
+    //   !  great — the best move was critical: the only good move
+    //      (EP gap >= 0.10 to the runner-up) in a undecided
+    //      position, or a mating move
+    //   ★  best — the engine's top choice (EP loss 0). THE STAR:
+    //      shown for the best move in ANY position, even level or
+    //      lost — chess.com stars the best move, not "moves that
+    //      keep an edge"
+    //   ✓ excellent/good, ?! inaccuracy, ? mistake, ?? blunder —
+    //      for shown moves that are NOT the engine best (Maia
+    //      human picks), by expected points lost vs the best line:
+    //      <=0.02 / <=0.05 / <=0.10 / <=0.20 / above (chess.com V2)
+    // lossEP: expected points lost by the shown move vs the best
+    // line (0 for the engine best move itself).
+    function buildDestBadge(move, lossEP) {
         const s = T.evalScore;
         if (!s) return null;
         const v = playerScoreOf(s.kind, s.value); // player POV: cp or mate-in
@@ -643,13 +675,29 @@
         const text = s.kind === 'mate'
             ? (v > 0 ? 'M' + Math.abs(v) : '-M' + Math.abs(v))
             : ((v >= 0 ? '+' : '') + (v / 100).toFixed(1));
-        const sac = sacrificeOfMove(move);
+        const loss = (lossEP === null || lossEP === undefined) ? 0 : lossEP;
+        const isBest = loss < 0.005;
+        const epBest = playerEP(s.kind, s.value);
+        const second = (T.candidates && T.candidates[1]) ? T.candidates[1] : null;
+        const epSecond = second ? playerEP(second.kind, second.value) : null;
+        const epGap = epSecond !== null ? epBest - epSecond : 0;
         const gap = evalGapCp();
+        const sac = sacrificeInfo(move);
 
-        if ((sac >= 3 && v >= -20 && v <= 350) || (gap >= 500 && v >= 50 && v <= 350)) return { icon: '!!', tier: 'brilliant', text };
-        if (isMateFor || (sac >= 2 && v >= -20) || (gap >= 350 && v >= 80 && v <= 350)) return { icon: '!', tier: 'great', text };
-        if (v >= 25 || isMateFor) return { icon: '★', tier: 'best', text };
-        return { icon: '•', tier: 'neutral', text };
+        if (isBest && sac.offered >= 3 && sac.net >= 2 && epBest >= 0.45 &&
+            (epSecond === null || epSecond < 0.85)) {
+            return { icon: '!!', tier: 'brilliant', text };
+        }
+        if (isBest && epBest >= 0.20 && epBest <= 0.92 && (epGap >= 0.10 || gap >= 250)) {
+            return { icon: '!', tier: 'great', text };
+        }
+        if (isBest && isMateFor) return { icon: '!', tier: 'great', text };
+        if (isBest) return { icon: '★', tier: 'best', text };
+        if (loss <= 0.02) return { icon: '✓', tier: 'excellent', text };
+        if (loss <= 0.05) return { icon: '✓', tier: 'good', text };
+        if (loss <= 0.10) return { icon: '?!', tier: 'inaccuracy', text };
+        if (loss <= 0.20) return { icon: '?', tier: 'mistake', text };
+        return { icon: '??', tier: 'blunder', text };
     }
 
     // --- Maia-style human moves -------------------------------------
@@ -718,17 +766,6 @@
         return engineW * candidateShareCp(cand) / 8 + priorW * humanPrior(cand.move);
     }
 
-    // badge for human-mode arrows: honest eval, no !!/! theatre
-    function maiaBadge() {
-        const s = T.evalScore;
-        if (!s) return null;
-        const v = playerScoreOf(s.kind, s.value);
-        const text = s.kind === 'mate'
-            ? (v > 0 ? 'M' + Math.abs(v) : '-M' + Math.abs(v))
-            : ((v >= 0 ? '+' : '') + (v / 100).toFixed(1));
-        return v >= 0 ? { icon: '★', tier: 'best', text } : { icon: '•', tier: 'neutral', text };
-    }
-
     // build the arrow list for a bestmove: top-3 candidates use the
     // fixed reference palette — cyan best, gold second, red third.
     // single-move mode keeps the user's chosen arrow color.
@@ -740,7 +777,7 @@
             if (T.multiPvEnabled && T.candidates.length) {
                 entries = T.candidates
                     .filter(c => c && c.move)
-                    .map(c => ({ move: c.move.substring(0, 4), score: humanMoveScore(c) }))
+                    .map(c => ({ move: c.move.substring(0, 4), score: humanMoveScore(c), cand: c }))
                     .sort((a, b) => b.score - a.score)
                     .slice(0, 3);
             }
@@ -756,7 +793,13 @@
                 return a;
             });
             if (list.length === 1) delete list[0].color;
-            const badge = maiaBadge();
+            // grade the human pick exactly like chess.com grades a
+            // played move: by expected points lost vs the best line
+            const pickLoss = (entries[0].cand && T.evalScore)
+                ? Math.max(0, playerEP(T.evalScore.kind, T.evalScore.value) -
+                    playerEP(entries[0].cand.kind, entries[0].cand.value))
+                : 0;
+            const badge = buildDestBadge(entries[0].move, pickLoss);
             if (badge) list[0].destBadge = badge;
             return list;
         }

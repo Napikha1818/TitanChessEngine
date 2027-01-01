@@ -1533,7 +1533,12 @@
 /* chess.com-style brilliant tiers (shared by widget + board badges) */
 .bd-brilliant { background: linear-gradient(135deg, #12c99b 0%, #0a7d5f 100%); box-shadow: 0 0 10px rgba(18, 201, 155, 0.55); }
 .bd-great { background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%); box-shadow: 0 0 10px rgba(59, 130, 246, 0.5); }
-.bd-best { background: linear-gradient(135deg, #f0c040 0%, #c8920a 100%); box-shadow: 0 0 10px rgba(227, 179, 65, 0.5); }
+.bd-best { background: linear-gradient(135deg, #81b64c 0%, #5a9e2f 100%); box-shadow: 0 0 10px rgba(129, 182, 76, 0.5); }
+.bd-excellent { background: linear-gradient(135deg, #a8d08a 0%, #7ab648 100%); box-shadow: 0 0 8px rgba(168, 208, 138, 0.45); }
+.bd-good { background: linear-gradient(135deg, #b7d39a 0%, #8fb96a 100%); }
+.bd-inaccuracy { background: linear-gradient(135deg, #f0c040 0%, #c8920a 100%); box-shadow: 0 0 8px rgba(227, 179, 65, 0.4); }
+.bd-mistake { background: linear-gradient(135deg, #e07b39 0%, #c85a17 100%); box-shadow: 0 0 8px rgba(224, 123, 57, 0.45); }
+.bd-blunder { background: linear-gradient(135deg, #e03131 0%, #b01e1e 100%); box-shadow: 0 0 8px rgba(224, 49, 49, 0.5); }
 .bd-neutral { background: #3c4654; }
 
 .top-moves { margin: 8px 8px 0; }

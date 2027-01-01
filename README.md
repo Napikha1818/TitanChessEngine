@@ -22,7 +22,7 @@ Titan Chess is a browser extension that overlays move suggestions on chess.com a
 - **Queue Mode** — Pre-analyzes during opponent's turn for faster suggestions
 - **Arrow & Highlight Modes** — Visual move suggestions via DOM injection (works on desktop and mobile)
 - **Top 3 Moves** — MultiPV candidate arrows (blue/amber/red) with percentage shares and a live top-moves list in the widget
-- **Brilliant-style Badges** — strictly earned: `!!` only for big real sacrifices or the only good move in a live position (never in a landslide), `!` for mating moves / smaller sacrifices / near-only moves, `★`/`•` otherwise; destination-square badges from Stockfish eval
+- **Chess.com-style Badges (Classification V2)** — `★` Best stars the engine's top move in any position; `!!` Brilliant only for a sound piece sacrifice (minor piece or better, not already won without it); `!` Great for critical only-good-moves; human (Maia) picks graded by expected points lost: `✓` Excellent/Good, `?!` Inaccuracy, `?` Mistake, `??` Blunder
 - **Maia · Human Moves** — optional human-style mode: shallow search re-ranked by human priors (developing pieces, castling, captures; never hanging pieces for free), with the ELO slider acting as the human's rating, so arrows suggest the natural move a person would play
 - **4 Arrow Styles** — Classic, Center Tip, Tactical Spear, Hollow Rail; top-3 arrows use the cyan/gold/red reference palette
 - **Engine Presets + ELO Slider** — one-tap strength presets (Bronze/Gold/IM/Stockfish) and a click-to-set ELO range bar

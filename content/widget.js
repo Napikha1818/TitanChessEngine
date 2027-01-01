@@ -1272,7 +1272,7 @@
         if (textEl) {
             if (!badge) textEl.textContent = 'No suggestion yet';
             else {
-                const label = { brilliant: 'Brilliant', great: 'Great', best: 'Best' }[badge.tier];
+                const label = { brilliant: 'Brilliant', great: 'Great', best: 'Best', excellent: 'Excellent', good: 'Good', inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder' }[badge.tier];
                 textEl.textContent = label ? `${label} · ${badge.text}` : badge.text;
             }
         }
