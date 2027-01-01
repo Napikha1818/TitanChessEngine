@@ -67,6 +67,62 @@
     const Eng = window.TitanEngine;
     const W = window.TitanWidget;
 
+    // --- live review: diff consecutive FENs into the played UCI -----
+    function pieceMapOf(fen) {
+        const map = {};
+        const rows = String(fen || '').split(' ')[0].split('/');
+        for (let r = 0; r < 8; r++) {
+            const rankIdx = 7 - r;
+            let f = 0;
+            for (const ch of rows[r] || '') {
+                if (ch >= '1' && ch <= '8') f += parseInt(ch, 10);
+                else if (f < 8) { map['abcdefgh'[f] + (rankIdx + 1)] = ch; f++; }
+            }
+        }
+        return map;
+    }
+
+    // the UCI that turns prevFen into newFen, or null when the jump
+    // isn't a single move (takeback, navigation, resync)
+    function inferMoveUci(prevFen, newFen) {
+        if (!prevFen || !newFen) return null;
+        const moverWhite = (prevFen.split(' ')[1] || 'w') === 'w';
+        const A = pieceMapOf(prevFen), Bp = pieceMapOf(newFen);
+        const mine = pc => !!pc && (moverWhite ? (pc >= 'A' && pc <= 'Z') : (pc >= 'a' && pc <= 'z'));
+        const froms = [], tos = [];
+        for (const sq of Object.keys(A)) if (mine(A[sq]) && Bp[sq] !== A[sq]) froms.push(sq);
+        for (const sq of Object.keys(Bp)) if (mine(Bp[sq]) && A[sq] !== Bp[sq]) tos.push(sq);
+        // castling changes two own pieces; the king move identifies it
+        const kingCh = moverWhite ? 'K' : 'k';
+        const kingFrom = froms.find(sq => A[sq] === kingCh);
+        if (kingFrom) {
+            const kingTo = tos.find(sq => Bp[sq] === kingCh);
+            if (kingTo) return kingFrom + kingTo;
+        }
+        if (froms.length !== 1 || tos.length !== 1) return null;
+        const from = froms[0], to = tos[0];
+        let uci = from + to;
+        const moved = A[from];
+        if (moved && moved.toUpperCase() === 'P' &&
+            ((to[1] === '8' && moverWhite) || (to[1] === '1' && !moverWhite))) {
+            uci += (Bp[to] || 'q').toLowerCase();
+        }
+        return uci;
+    }
+
+    // one live-review result -> board chip + widget log row
+    function emitReview(res) {
+        if (!res || !res.badge) return;
+        const playerColor = B.getPlayerColor ? B.getPlayerColor() : null;
+        const mine = !playerColor || (playerColor === 'w') === !!res.moverWhite;
+        if (D.setReviewBadge) D.setReviewBadge(res.dest, res.badge.tier, res.badge.icon);
+        if (W.addReviewEntry) W.addReviewEntry({
+            num: res.num, san: res.san, tier: res.badge.tier, icon: res.badge.icon,
+            moverWhite: res.moverWhite, mine
+        });
+    }
+    if (Eng.setReviewHandler) Eng.setReviewHandler(emitReview);
+
     // core polling loop — called every 100ms.
     // reads the board state and decides what to do.
     // wrapped in try/catch so a DOM error doesn't kill the loop.
@@ -105,6 +161,10 @@
                 T.moveQueue = [];
                 T.pendingArrows = [];
                 T.evalScore = null;
+                T.lastMoveUci = '';
+                T.reviewBadge = null;
+                if (D.clearReviewBadge) D.clearReviewBadge();
+                if (W.clearReview) W.clearReview();
                 if (W.updateEvalDisplay) W.updateEvalDisplay();
                 // reset castling tracking for the new game
                 T.castleWhiteKingMoved = T.castleBlackKingMoved = false;
@@ -128,6 +188,17 @@
 
             // position changed — new move was made
             if (fen !== T.currentFen) {
+                // live review: grade the move that just landed the
+                // instant the new position is read (instant when it
+                // is in the cached analysis lines, otherwise as soon
+                // as the new position's analysis completes)
+                const prevFenForMove = T.currentFen;
+                const playedUci = prevFenForMove ? inferMoveUci(prevFenForMove, fen) : null;
+                if (playedUci) {
+                    T.lastMoveUci = playedUci;
+                    const cls = Eng.classifyPlayedMove ? Eng.classifyPlayedMove(prevFenForMove, playedUci, fen) : null;
+                    if (cls && cls !== 'pending') emitReview(cls);
+                }
                 T.previousFen = T.currentFen;
                 T.currentFen = fen;
                 T.pendingArrows = [];
@@ -206,13 +277,16 @@
             chrome.storage.local.set({ playStyle: T.playStyle });
             if (W.updateInfoDisplay) W.updateInfoDisplay();
         }
+        else if (msg.type === 'SET_STREAM_MODE') {
+            if (W.setStreamEnabled) W.setStreamEnabled(!!msg.enabled);
+        }
         return true; // required for async message handling
     });
 
     // === BOOT ===
     // load saved settings first, then start the engine.
     // engine init is async (fetches WASM, creates blob worker).
-    chrome.storage.local.get(['arrowColor', 'elo', 'arrowMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled', 'arrowStyle', 'maiaMode'], (r) => {
+    chrome.storage.local.get(['arrowColor', 'elo', 'arrowMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled', 'arrowStyle', 'maiaMode', 'streamMode', 'maiaModelState'], (r) => {
         if (r.arrowColor) T.arrowColor = r.arrowColor;
         if (r.arrowMode) T.arrowMode = r.arrowMode;
         if (r.elo) T.currentElo = r.elo;
@@ -221,6 +295,8 @@
         if (r.arrowStyle && ['classic', 'center', 'spear', 'rail'].includes(r.arrowStyle)) T.arrowStyle = r.arrowStyle;
         if (r.playStyle && Eng.PLAY_STYLES && Eng.PLAY_STYLES[r.playStyle]) T.playStyle = r.playStyle;
         if (r.maiaMode !== undefined) T.maiaMode = !!r.maiaMode;
+        if (r.streamMode !== undefined) T.streamMode = !!r.streamMode;
+        if (r.maiaModelState) T.maiaModelState = r.maiaModelState;
         Eng.initEngine();
     });
 

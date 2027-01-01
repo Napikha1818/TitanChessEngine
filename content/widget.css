@@ -1763,3 +1763,181 @@
     color: #e3b341;
     border-color: rgba(227, 179, 65, 0.45);
 }
+
+/* ============================================================
+   v1.4 — Maia-2 model status, live review, stream mode
+   ============================================================ */
+
+/* --- Maia-2 model download row (under the Maia toggle) --- */
+.maia-model-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 6px 14px 0;
+}
+.maia-model-status {
+    flex: 1;
+    font-size: 10px;
+    line-height: 1.35;
+    color: var(--text-secondary, #9aa7b4);
+}
+.maia-download-btn {
+    flex-shrink: 0;
+    padding: 5px 9px;
+    border: 1px solid rgba(227, 179, 65, 0.55);
+    border-radius: 999px;
+    background: rgba(227, 179, 65, 0.14);
+    color: #e3b341;
+    font-family: inherit;
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    transition: background 0.15s ease, transform 0.1s ease;
+}
+.maia-download-btn:hover { background: rgba(227, 179, 65, 0.28); }
+.maia-download-btn:active { transform: scale(0.96); }
+.maia-download-btn:disabled { opacity: 0.55; cursor: default; }
+
+/* --- live review log --- */
+.review-section { margin-top: 4px; }
+.review-list {
+    max-height: 132px;
+    overflow-y: auto;
+    margin: 4px 10px 8px;
+    padding: 4px 2px;
+    scrollbar-width: thin;
+}
+.review-empty {
+    font-size: 10.5px;
+    color: var(--text-secondary, #9aa7b4);
+    padding: 4px 6px;
+}
+.review-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 2.5px 6px;
+    border-radius: 7px;
+    font-size: 12px;
+    animation: titanReviewIn 0.18s ease-out;
+}
+.review-row.opp { opacity: 0.62; }
+.review-row:nth-child(even) { background: rgba(255, 255, 255, 0.045); }
+.review-num {
+    min-width: 30px;
+    color: var(--text-secondary, #9aa7b4);
+    font-size: 10.5px;
+    font-weight: 600;
+}
+.review-san {
+    flex: 1;
+    font-weight: 650;
+    color: var(--text-primary, #eef2f6);
+    letter-spacing: 0.01em;
+}
+.review-icon {
+    min-width: 22px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 800;
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+@keyframes titanReviewIn {
+    from { opacity: 0; transform: translateY(3px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* --- live-review chip on the board (destination square) --- */
+.titan-review-badge span {
+    width: 58%;
+    height: 58%;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(8px, 1.35vw, 15px);
+    font-weight: 800;
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+    animation: titanReviewPop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+/* tier colors come from the shared .bd-* classes on the span */
+@keyframes titanReviewPop {
+    from { transform: scale(0.4); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+}
+
+/* --- stream mode toggle (header) --- */
+.widget-stream-btn {
+    margin-left: auto;
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary, #9aa7b4);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+.widget-stream-btn:hover { background: rgba(0, 0, 0, 0.4); color: #fff; }
+.widget-stream-btn.active {
+    color: #ff5a5a;
+    border-color: rgba(255, 90, 90, 0.5);
+    background: rgba(255, 90, 90, 0.14);
+    animation: titanStreamPulse 1.8s ease-in-out infinite;
+}
+@keyframes titanStreamPulse {
+    0%, 100% { box-shadow: 0 0 0 rgba(255, 90, 90, 0); }
+    50% { box-shadow: 0 0 8px rgba(255, 90, 90, 0.55); }
+}
+
+/* --- stream mode: clean minimal overlay -------------------------
+   slim bar pinned by the same drag position: header + the move
+   classification + top move only. everything else hidden (the
+   board still shows the single best arrow + live-review chip). */
+#titan-widget.streaming {
+    width: auto;
+    min-width: 168px;
+    max-width: 248px;
+}
+#titan-widget.streaming .widget-tabs,
+#titan-widget.streaming .widget-toolbar,
+#titan-widget.streaming .widget-modes,
+#titan-widget.streaming .section-label,
+#titan-widget.streaming .engine-presets,
+#titan-widget.streaming .widget-elo,
+#titan-widget.streaming .maia-toggle,
+#titan-widget.streaming .maia-model-row,
+#titan-widget.streaming .widget-actions,
+#titan-widget.streaming .engine-local-card,
+#titan-widget.streaming .review-section,
+#titan-widget.streaming .engine-status-line,
+#titan-widget.streaming .engine-chips,
+#titan-widget.streaming .top-move-bar {
+    display: none !important;
+}
+#titan-widget.streaming .tab-content {
+    display: block !important;
+}
+#titan-widget.streaming .tab-content[data-content="info"],
+#titan-widget.streaming .tab-content[data-content="style"],
+#titan-widget.streaming .tab-content[data-content="arrow"],
+#titan-widget.streaming .tab-content[data-content="eval"] {
+    display: none !important;
+}
+#titan-widget.streaming .top-moves .top-move-row ~ .top-move-row {
+    display: none;
+}
+#titan-widget.streaming .move-class {
+    margin: 8px 10px 2px;
+}

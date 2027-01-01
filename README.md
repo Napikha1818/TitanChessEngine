@@ -23,7 +23,9 @@ Titan Chess is a browser extension that overlays move suggestions on chess.com a
 - **Arrow & Highlight Modes** — Visual move suggestions via DOM injection (works on desktop and mobile)
 - **Top 3 Moves** — MultiPV candidate arrows (blue/amber/red) with percentage shares and a live top-moves list in the widget
 - **Chess.com-style Badges (Classification V2)** — `★` Best stars the engine's top move in any position; `!!` Brilliant only for a sound piece sacrifice (minor piece or better, not already won without it); `!` Great for critical only-good-moves; human (Maia) picks graded by expected points lost: `✓` Excellent/Good, `?!` Inaccuracy, `?` Mistake, `??` Blunder
-- **Maia · Human Moves** — optional human-style mode: shallow search re-ranked by human priors (developing pieces, castling, captures; never hanging pieces for free), with the ELO slider acting as the human's rating, so arrows suggest the natural move a person would play
+- **Maia · Human Moves (Maia-2 neural model)** — optional human-style mode powered by the REAL [Maia-2](https://github.com/CSSLab/maia2) neural network (ONNX Runtime Web, runs locally in an offscreen worker): predicts the move a human at your ELO rating would actually play, with real probabilities per move. One-time 42 MB model download (cached in the browser; download from the widget or popup). Until the model is ready — or if it fails — a heuristic humanizer (human-prior re-ranking of a shallow search) covers seamlessly. The ELO slider sets the model rating bucket (under-1100 … 2000+); higher ratings sample closer to the model's top choice
+- **Live Review Badges** — every move you (or your opponent) play is graded the instant it lands, using the same chess.com Classification V2 expected-points tiers: a chip (`★`/`!!`/`!`/`✓`/`?!`/`?`/`??`) appears on the destination square and the move is appended to the widget's Live Review list in SAN notation. Graded from the analysis snapshot of the position it was played in — zero extra engine searches in the common case
+- **Stream Mode** — one tap (header ◉ button or popup) collapses the widget to a clean slim bar (classification + top move only) and shows a single best-move arrow: a distraction-free overlay for streamers
 - **4 Arrow Styles** — Classic, Center Tip, Tactical Spear, Hollow Rail; top-3 arrows use the cyan/gold/red reference palette
 - **Engine Presets + ELO Slider** — one-tap strength presets (Bronze/Gold/IM/Stockfish) and a click-to-set ELO range bar
 - **Eval Bar** — Live evaluation bar on the board edge + score readout in the widget (from your side)
@@ -65,6 +67,16 @@ Titan Chess is a browser extension that overlays move suggestions on chess.com a
 ├── engine/
 │   ├── stockfish.js           # Stockfish JS (compiled from C++)
 │   └── stockfish.wasm         # Stockfish WebAssembly binary
+├── maia/
+│   ├── maia-lib.js            # Maia-2 encoding (18 planes), legal move gen, policy decode, SAN
+│   ├── maia-worker.js         # ONNX Runtime Web inference worker (model download + session)
+│   ├── ort.wasm.min.js        # ONNX Runtime Web runtime (Microsoft, MIT)
+│   ├── ort-wasm-simd-threaded.wasm # ORT WASM backend (single-threaded, no COOP/COEP needed)
+│   ├── moves.json             # Canonical 1880-move list for the policy head
+│   └── NOTICE.txt             # Model/runtime attribution (Maia-2 MIT, ORT MIT)
+├── offscreen/
+│   ├── engine-host.html       # Offscreen document: Stockfish + Maia-2 host for strict-CSP pages
+│   └── engine-host.js         # Per-tab engine workers + Maia encoding/inference relay
 ├── popup/
 │   ├── popup.html             # Extension popup page
 │   ├── popup.js               # Popup logic
@@ -81,7 +93,7 @@ Titan Chess is a browser extension that overlays move suggestions on chess.com a
 Files are loaded in this exact order (defined in `manifest.json`):
 
 ```
-state.js → board.js → drawing.js → engine.js → widget.js → content.js
+state.js → board.js → drawing.js → maia-lib.js → engine.js → widget.js → content.js
 ```
 
 All modules share state through `window.TitanState`. Each module exposes its API on `window.Titan*` (e.g. `window.TitanEngine`, `window.TitanBoard`).
@@ -212,6 +224,7 @@ Stockfish WASM in the browser is inherently weaker than desktop Stockfish due to
 - **Widget missing entirely** — the content script may have injected before the page was ready; it retries automatically, but a hard refresh always fixes a stuck tab.
 - **Arrows missing on lichess puzzles** — by design they appear on *your* turn only (like lichess's own hint) and clear while the puzzle opponent replies.
 - **Board unreadable after a site update** — chess.com/lichess periodically change their markup. The widget status pill shows OFFLINE only for engine failures; board-read failures show as a persistent "No suggestion yet". Please report the site + page type (live game / analysis / puzzle) so the adapter in `board.js` can be updated.
+- **Maia mode still shows heuristic suggestions** — the Maia-2 model (42 MB) downloads once into the browser cache when you first enable Maia · Human Moves (widget row under the toggle shows progress) or via `DOWNLOAD MAIA-2` in the popup. On slow connections this can take a minute; until it finishes, the heuristic humanizer is used automatically. If the widget shows "download failed", check your connection and tap download again — Stockfish arrows are unaffected either way.
 
 ## Contributing
 

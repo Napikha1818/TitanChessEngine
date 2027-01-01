@@ -56,10 +56,19 @@
                 <span class="popup-control-label">EVAL BAR</span>
                 <button type="button" id="evalToggle" class="popup-toggle active" aria-pressed="true">ON</button>
             </div>
+
+            <div class="popup-toggle-row">
+                <span class="popup-control-label">STREAM MODE</span>
+                <button type="button" id="streamToggle" class="popup-toggle" aria-pressed="false">OFF</button>
+            </div>
+
+            <div class="popup-control-label">MAIA-2 HUMAN MODEL</div>
+            <div class="popup-maia-status" id="maiaStatus">Real neural human-move model · 42 MB one-time download</div>
+            <button type="button" id="maiaDownloadBtn" class="popup-toggle popup-maia-btn">DOWNLOAD MAIA-2</button>
         </div>
 
         <div class="popup-tip">Open chess.com or lichess.org to use the widget</div>
-        <div class="popup-version">TITAN CHESS v1.3.0</div>
+        <div class="popup-version">TITAN CHESS v1.4.0</div>
     </div>
 
     <script src="popup.js"></script>

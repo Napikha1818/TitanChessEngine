@@ -266,3 +266,17 @@ button:focus-visible, #eloRange:focus-visible {
     outline: 2px solid #e3b341;
     outline-offset: 2px;
 }
+
+/* v1.4 — Maia-2 download + stream mode */
+.popup-maia-status {
+    font-size: 10.5px;
+    line-height: 1.45;
+    color: #9aa7b4;
+    margin: 2px 0 7px;
+}
+.popup-toggle.popup-maia-btn {
+    width: 100%;
+    padding: 8px 10px;
+    font-size: 11px;
+    letter-spacing: 0.05em;
+}

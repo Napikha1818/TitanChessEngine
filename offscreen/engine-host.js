@@ -117,13 +117,153 @@ async function ensureTabWorker(tabId) {
     return rec;
 }
 
-chrome.runtime.onMessage.addListener((msg, sender) => {
+// ---- Maia-2 neural model host ----
+// The ONNX session runs in a dedicated worker (maia/maia-worker.js,
+// ONNX Runtime Web) inside this offscreen document — pure extension
+// context, so neither page CSP nor content-script worker limits
+// apply. This host does the board encoding + policy decoding with
+// maia-lib.js and relays download progress to the requesting tab
+// via the background service worker.
+const maia = {
+    worker: null,
+    ready: false,
+    moveIndex: null,
+    seq: 0,
+    pending: new Map(),
+    loadWaiters: [],
+    loadUrls: null,
+    loadIdx: 0,
+    loadTabId: null,
+    loadTimer: null
+};
+
+function ensureMoveIndex() {
+    if (maia.moveIndex) return Promise.resolve(maia.moveIndex);
+    return fetch(chrome.runtime.getURL('maia/moves.json'))
+        .then(r => r.json())
+        .then(list => {
+            maia.moveIndex = new Map(list.map((m, i) => [m, i]));
+            return maia.moveIndex;
+        });
+}
+
+function settleMaiaLoad(res) {
+    if (maia.loadTimer) { clearTimeout(maia.loadTimer); maia.loadTimer = null; }
+    const waiters = maia.loadWaiters.splice(0);
+    waiters.forEach(w => w.resolve(res));
+}
+
+function tryLoadNextUrl(worker, idx) {
+    maia.loadIdx = idx;
+    if (idx >= (maia.loadUrls || []).length) { settleMaiaLoad({ ok: false }); return; }
+    worker.postMessage({ type: 'load', url: maia.loadUrls[idx] });
+}
+
+function ensureMaiaWorker() {
+    if (maia.worker) return maia.worker;
+    const w = new Worker(chrome.runtime.getURL('maia/maia-worker.js'));
+    maia.worker = w;
+    w.onmessage = (e) => {
+        const m = e.data;
+        if (!m) return;
+        if (m.type === 'progress') {
+            const pct = Math.min(100, Math.round(100 * (m.loaded || 0) / (m.total || 1)));
+            chrome.runtime.sendMessage({ type: 'TITAN_MAIA_PROGRESS', tabId: maia.loadTabId, pct }).catch(() => {});
+        } else if (m.type === 'ready') {
+            maia.ready = true;
+            settleMaiaLoad({ ok: true });
+        } else if (m.type === 'result') {
+            const p = maia.pending.get(m.id);
+            if (p) {
+                maia.pending.delete(m.id);
+                m._ctx = p.ctx;
+                p.resolve(m);
+            }
+        } else if (m.type === 'error') {
+            if (m.id !== undefined && maia.pending.has(m.id)) {
+                const p = maia.pending.get(m.id);
+                maia.pending.delete(m.id);
+                p.resolve({ type: 'error', message: m.message, _ctx: p.ctx });
+            } else if (maia.loadWaiters.length) {
+                // try the next mirror URL, else give up
+                tryLoadNextUrl(w, maia.loadIdx + 1);
+            }
+        }
+    };
+    w.onerror = () => {
+        try { w.terminate(); } catch (e) {}
+        if (maia.worker === w) { maia.worker = null; maia.ready = false; }
+        if (maia.loadWaiters.length) settleMaiaLoad({ ok: false });
+        maia.pending.forEach(p => p.resolve({ type: 'error', message: 'Maia worker crashed' }));
+        maia.pending.clear();
+    };
+    return w;
+}
+
+function maiaWorkerLoad(urls, tabId) {
+    if (maia.ready) return Promise.resolve({ ok: true });
+    const worker = ensureMaiaWorker();
+    if (Number.isInteger(tabId)) maia.loadTabId = tabId;
+    return new Promise(resolve => {
+        maia.loadWaiters.push({ resolve });
+        if (maia.loadWaiters.length === 1) {
+            maia.loadUrls = (urls && urls.length) ? urls : maia.loadUrls;
+            if (!maia.loadTimer) {
+                maia.loadTimer = setTimeout(() => settleMaiaLoad({ ok: false }), 300000);
+            }
+            tryLoadNextUrl(worker, 0);
+        }
+    });
+}
+
+function maiaInfer(msg) {
+    return ensureMoveIndex().then(moveIndex => {
+        const M = window.MaiaLib;
+        if (!M) throw new Error('MaiaLib unavailable in offscreen host');
+        const enc = M.encode(msg.fen, msg.lastUci || '');
+        const legal = M.legalMoves(msg.fen);
+        const id = ++maia.seq;
+        const worker = ensureMaiaWorker();
+        return new Promise(resolve => {
+            maia.pending.set(id, { resolve, ctx: { legal, mirrored: enc.mirrored, moveIndex } });
+            setTimeout(() => {
+                if (maia.pending.delete(id)) resolve({ type: 'error', message: 'Maia inference timeout' });
+            }, 30000);
+            worker.postMessage({
+                type: 'infer', id, board: enc.planes,
+                eloSelf: Number.isInteger(msg.eloSelf) ? msg.eloSelf : 5,
+                eloOppo: Number.isInteger(msg.eloOppo) ? msg.eloOppo : 5
+            });
+        }).then(out => {
+            if (!out || out.type !== 'result') {
+                return { error: (out && out.message) || 'Maia inference failed' };
+            }
+            const ctx = out._ctx || {};
+            const moves = M.decodeTop(out.logits, ctx.legal || legal, !!ctx.mirrored, ctx.moveIndex || moveIndex, 8);
+            return { moves, value: out.value, mirrored: !!ctx.mirrored };
+        });
+    });
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || msg.target !== 'titan-offscreen-engine') return;
     if (msg.kind === 'dispose') {
         const rec = tabWorkers.get(msg.tabId);
         if (rec && rec.worker) { try { rec.worker.terminate(); } catch (e) {} }
         tabWorkers.delete(msg.tabId);
         return;
+    }
+    if (msg.kind === 'maia-load') {
+        maiaWorkerLoad(msg.urls || [], msg.tabId)
+            .then(res => sendResponse(res))
+            .catch(() => sendResponse({ ok: false }));
+        return true;
+    }
+    if (msg.kind === 'maia-infer') {
+        maiaInfer(msg)
+            .then(res => sendResponse(res))
+            .catch(err => sendResponse({ error: String((err && err.message) || err) }));
+        return true;
     }
     if (msg.kind !== 'uci') return;
     const tabId = Number.isInteger(msg.tabId) ? msg.tabId : (sender.tab && sender.tab.id);

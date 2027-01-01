@@ -126,16 +126,108 @@
         if (topLabel) topLabel.textContent = enabled ? 'HUMAN MOVES' : 'TOP MOVES';
     }
 
-    // single entry point for the Maia human-moves mode: shallow
-    // search + human-prior re-ranking (see engine.js humanPrior)
+    // single entry point for the Maia human-moves mode: the real
+    // Maia-2 neural model suggests the move (engine.js
+    // refreshMaiaArrows); the heuristic humanizer only covers the
+    // model-download window. enabling kicks off the download.
     function setMaiaEnabled(enabled) {
         T.maiaMode = enabled;
         chrome.storage.local.set({ maiaMode: enabled });
         syncMaiaUi(enabled);
+        syncMaiaStatus();
         T.candidates = [];
         T.currentFen = ''; // force re-analysis in the new mode
         updateMoveDisplay();
-        showStatusNotification(enabled ? 'MAIA: HUMAN MOVES ON' : 'MAIA: OFF');
+        if (enabled) {
+            if (Eng && Eng.ensureMaiaModel) Eng.ensureMaiaModel();
+            showStatusNotification('MAIA-2: HUMAN MOVES ON');
+        } else {
+            showStatusNotification('MAIA: OFF');
+        }
+    }
+
+    // Maia-2 model status line (download state + progress), called
+    // by engine.js on state changes and progress ticks
+    function syncMaiaStatus() {
+        const widget = document.getElementById('titan-widget');
+        if (!widget) return;
+        const st = widget.querySelector('#maia-model-status');
+        const btn = widget.querySelector('#maia-download-btn');
+        const state = T.maiaModelState || 'idle';
+        if (st) {
+            st.textContent =
+                state === 'ready' ? 'Maia-2 neural model ready · human moves by AI'
+                : state === 'downloading' ? ('Downloading Maia-2… ' + (T.maiaModelPct || 0) + '%')
+                : state === 'error' ? 'Maia-2 download failed — retry'
+                : 'Maia-2 neural model: not downloaded (42 MB, once)';
+        }
+        if (btn) {
+            btn.style.display = state === 'ready' ? 'none' : '';
+            btn.textContent = state === 'downloading' ? 'DOWNLOADING…' : 'DOWNLOAD · 42 MB';
+            btn.disabled = state === 'downloading';
+        }
+    }
+
+    // stream mode: slim widget (CSS `.streaming` on the root) +
+    // a single best-move arrow (drawing.js slices). one entry
+    // point for the header toggle and boot restore.
+    function setStreamEnabled(enabled) {
+        T.streamMode = !!enabled;
+        chrome.storage.local.set({ streamMode: T.streamMode });
+        syncStreamUi(T.streamMode);
+        if (D.draw) D.draw(true);
+        updateMoveDisplay();
+    }
+
+    function syncStreamUi(enabled) {
+        const widget = document.getElementById('titan-widget');
+        if (!widget) return;
+        widget.classList.toggle('streaming', !!enabled);
+        const btn = widget.querySelector('#stream-toggle');
+        if (btn) btn.classList.toggle('active', !!enabled);
+    }
+
+    // live-review log row: "12. Nf3" + tier-colored grade icon.
+    // textContent only (Trusted Types safe).
+    function addReviewEntry(entry) {
+        if (!entry) return;
+        T.reviewEntries.push(entry);
+        while (T.reviewEntries.length > 80) T.reviewEntries.shift();
+        const widget = document.getElementById('titan-widget');
+        if (!widget) return;
+        const list = widget.querySelector('#review-list');
+        if (!list) return;
+        const empty = list.querySelector('.review-empty');
+        if (empty) empty.remove();
+        const row = document.createElement('div');
+        row.className = 'review-row' + (entry.mine ? '' : ' opp');
+        const num = document.createElement('span');
+        num.className = 'review-num';
+        num.textContent = entry.num + (entry.moverWhite ? '.' : '…');
+        const san = document.createElement('span');
+        san.className = 'review-san';
+        san.textContent = entry.san || '';
+        const icon = document.createElement('span');
+        icon.className = 'review-icon bd-' + (entry.tier || 'neutral');
+        icon.textContent = entry.icon || '';
+        row.appendChild(num);
+        row.appendChild(san);
+        row.appendChild(icon);
+        list.appendChild(row);
+        list.scrollTop = list.scrollHeight;
+    }
+
+    function clearReview() {
+        T.reviewEntries = [];
+        const widget = document.getElementById('titan-widget');
+        if (!widget) return;
+        const list = widget.querySelector('#review-list');
+        if (!list) return;
+        list.replaceChildren();
+        const empty = document.createElement('div');
+        empty.className = 'review-empty';
+        empty.textContent = 'Play a move — its grade appears here instantly';
+        list.appendChild(empty);
     }
 
     // single entry point for toggling the eval bar: state, storage,
@@ -332,10 +424,14 @@
                     h('button', { cls: 'advanced-btn', id: 'advanced-btn', text: 'ADVANCED' })
                 ])
             ]),
-            h('button', { cls: 'maia-toggle', id: 'maia-toggle', attrs: { type: 'button', title: 'Suggest the natural human move (shallow search + human priors) instead of the alien engine best' } }, [
+            h('button', { cls: 'maia-toggle', id: 'maia-toggle', attrs: { type: 'button', title: 'Suggest the move a human at your rating would play — powered by the real Maia-2 neural network (42 MB one-time download; heuristic fallback until ready)' } }, [
                 h('span', { cls: 'maia-toggle-icon', text: '♞' }),
                 h('span', { cls: 'maia-toggle-label', text: 'MAIA · HUMAN MOVES' }),
                 h('span', { cls: 'maia-toggle-state', id: 'maia-toggle-state', text: 'OFF' })
+            ]),
+            h('div', { cls: 'maia-model-row' }, [
+                h('span', { cls: 'maia-model-status', id: 'maia-model-status', text: 'Maia-2 neural model: not downloaded (42 MB, once)' }),
+                h('button', { cls: 'maia-download-btn', id: 'maia-download-btn', attrs: { type: 'button' }, text: 'DOWNLOAD · 42 MB' })
             ]),
             h('div', { cls: 'widget-actions' }, [
                 h('div', { cls: 'action-btn hide', id: 'hide-btn', text: 'HIDE' }),
@@ -366,6 +462,12 @@
                         h('div', { cls: 'top-move-bar-fill rank-' + rank })
                     ])
                 ]))
+            ]),
+            h('div', { cls: 'review-section' }, [
+                h('div', { cls: 'section-label', text: 'LIVE REVIEW' }),
+                h('div', { cls: 'review-list', id: 'review-list' }, [
+                    h('div', { cls: 'review-empty', text: 'Play a move — its grade appears here instantly' })
+                ])
             ]),
             h('div', { cls: 'engine-active-pill', id: 'engine-active-pill', text: 'STOCKFISH ACTIVE' }),
             h('div', { cls: 'engine-status-line', id: 'engine-status-line', text: 'Connected · live arrows' }),
@@ -407,7 +509,7 @@
                     infoRow('VERSION', [
                         h('span', { cls: 'info-version-badge' }, [
                             h('span', { cls: 'info-version-dot' }),
-                            'v1.3'
+                            'v1.4'
                         ])
                     ])
                 ]),
@@ -540,6 +642,7 @@
                 h('span', { cls: 'widget-status', id: 'widget-status-dot' }),
                 h('span', { id: 'header-status-text', text: 'STARTING' })
             ]),
+            h('button', { cls: 'widget-stream-btn', id: 'stream-toggle', attrs: { type: 'button', title: 'Stream Mode — minimal overlay for streaming (single arrow, slim panel)' }, text: '◉' }),
             h('button', { cls: 'widget-minimize', attrs: { title: 'Minimize' }, text: '−' })
         ]));
         root.appendChild(h('div', { cls: 'widget-body' }, [
@@ -973,6 +1076,23 @@
             });
         });
 
+        // Maia-2 model download button (ENGINE tab): one-time
+        // 42 MB download into the offscreen worker's Cache API
+        const maiaDownloadBtn = widget.querySelector('#maia-download-btn');
+        if (maiaDownloadBtn) maiaDownloadBtn.addEventListener('click', function () {
+            if (Eng && Eng.ensureMaiaModel) Eng.ensureMaiaModel();
+            syncMaiaStatus();
+            showStatusNotification('MAIA-2: DOWNLOADING MODEL…');
+        });
+
+        // stream mode toggle (widget header): minimal overlay
+        const streamBtn = widget.querySelector('#stream-toggle');
+        if (streamBtn) streamBtn.addEventListener('click', function () {
+            const on = !T.streamMode;
+            setStreamEnabled(on);
+            showStatusNotification(on ? 'STREAM MODE: ON' : 'STREAM MODE: OFF');
+        });
+
         // play style cards (STYLE tab) — applied to the engine as a
         // Contempt value via Eng.setPlayStyle(), persisted for next load.
         widget.querySelectorAll('.play-style-card').forEach(card => {
@@ -992,7 +1112,7 @@
     // runs once after widget creation. if you add a new
     // persisted setting, load it here and apply it to the UI.
     function loadWidgetSettings() {
-        chrome.storage.local.get(['elo', 'arrowMode', 'arrowColor', 'theme', 'engineMode', 'queueMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled', 'arrowStyle', 'maiaMode', 'widgetPos'], (result) => {
+        chrome.storage.local.get(['elo', 'arrowMode', 'arrowColor', 'theme', 'engineMode', 'queueMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled', 'arrowStyle', 'maiaMode', 'streamMode', 'maiaModelState', 'widgetPos'], (result) => {
             const widget = document.getElementById('titan-widget');
             if (!widget) return;
 
@@ -1069,6 +1189,12 @@
             // restore Maia human-moves mode (default: off)
             T.maiaMode = !!result.maiaMode;
             syncMaiaUi(T.maiaMode);
+            if (result.maiaModelState) T.maiaModelState = result.maiaModelState;
+            syncMaiaStatus();
+
+            // restore stream mode (default: off)
+            if (result.streamMode !== undefined) T.streamMode = !!result.streamMode;
+            syncStreamUi(T.streamMode);
 
             // restore eval bar (default: on — it's unlocked for everyone)
             T.evalBarEnabled = result.evalBarEnabled !== false;
@@ -1256,7 +1382,7 @@
             const textEl = row.querySelector('.top-move-text');
             const pctEl = row.querySelector('.top-move-pct');
             row.classList.toggle('empty', !a);
-            if (textEl) textEl.textContent = a ? `${a.move.substring(0, 2).toUpperCase()} → ${a.move.substring(2, 4).toUpperCase()}` : '—';
+            if (textEl) textEl.textContent = a ? (a.san || (a.move.substring(0, 2).toUpperCase() + ' → ' + a.move.substring(2, 4).toUpperCase())) : '—';
             if (pctEl) pctEl.textContent = a && a.pct !== null && a.pct !== undefined ? a.pct + '%' : '';
             const fillEl = row.querySelector('.top-move-bar-fill');
             if (fillEl) fillEl.style.width = (a && a.pct !== null && a.pct !== undefined) ? a.pct + '%' : '0%';
@@ -1282,6 +1408,7 @@
     window.TitanWidget = {
         createFloatingWidget, updateStatus, showStatusNotification,
         updateInfoDisplay, updateQueueDisplay, updateEvalDisplay, syncEvalUi, updateMoveDisplay,
-        syncMaiaUi, setMaiaEnabled, setAnalyzing
+        syncMaiaUi, setMaiaEnabled, setAnalyzing,
+        syncMaiaStatus, setStreamEnabled, syncStreamUi, addReviewEntry, clearReview
     };
 })();

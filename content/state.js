@@ -49,10 +49,33 @@ window.TitanState = {
     // [{ move, kind, value (White-relative), depth }, ...] by rank.
     multiPvEnabled: true,
 
-    // Maia-style human-moves mode (persisted): shallow search
-    // re-ranked by human priors (see engine.js humanPrior) so the
-    // arrows suggest the natural human move, not the alien best move
+    // Maia human-moves mode (persisted): the real Maia-2 neural
+    // network (ONNX, runs in the offscreen document — see
+    // maia/maia-worker.js) predicts the move a human at your ELO
+    // would play; the heuristic humanizer in engine.js is only a
+    // fallback while the model downloads or if it fails to load
     maiaMode: false,
+
+    // Maia-2 model download state: 'idle' | 'downloading' | 'ready'
+    // | 'error' (+ percent while downloading). persisted so the
+    // popup can show whether the 42MB model is already cached.
+    maiaModelState: 'idle',
+    maiaModelPct: 0,
+
+    // stream mode (persisted): minimal overlay for streamers —
+    // slim widget, single best arrow, no review list noise
+    streamMode: false,
+
+    // real-time review: the classification badge of the move that
+    // was just played, drawn as a chip on its destination square
+    // { dest: 'e4', tier: 'best', icon: '★' } or null
+    reviewBadge: null,
+    // last UCI played on the board (diffed from consecutive FENs in
+    // content.js) — feeds the Maia en-passant plane and SAN display
+    lastMoveUci: '',
+    // real-time review log rows for the widget:
+    // [{ num, san, tier, icon, mine }] newest last, capped
+    reviewEntries: [],
     candidates: [],
     lastPos: null,        // last scanned piece array (a8 first), set by board.js
     lastPieceCount: 0,    // pieces found in the last scan (0 = board unreadable, e.g. lichess DOM change)

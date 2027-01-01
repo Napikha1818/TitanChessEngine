@@ -111,6 +111,53 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     } else if (msg.type === 'TITAN_ENGINE_LINE' && Number.isInteger(msg.tabId) && sender.url === ENGINE_HOST_URL) {
         // engine output from the offscreen host back to its tab
         chrome.tabs.sendMessage(msg.tabId, { type: 'TITAN_ENGINE_LINE', line: String(msg.line || '') }).catch(() => {});
+    } else if (msg.type === 'TITAN_MAIA_LOAD') {
+        // start (or join) the one-time Maia-2 model download in the
+        // offscreen worker; resolves when the session is ready.
+        // the download itself can take a while — async sendResponse.
+        ensureEngineDocument()
+            .then(() => chrome.runtime.sendMessage({
+                target: 'titan-offscreen-engine', kind: 'maia-load',
+                tabId: sender.tab && sender.tab.id, urls: msg.urls || []
+            }))
+            .then(res => {
+                const ok = !!(res && res.ok);
+                chrome.storage.local.set({ maiaModelState: ok ? 'ready' : 'error' });
+                sendResponse({ ok });
+            })
+            .catch(() => {
+                chrome.storage.local.set({ maiaModelState: 'error' });
+                sendResponse({ ok: false });
+            });
+        return true;
+    } else if (msg.type === 'TITAN_MAIA_INFER') {
+        // one Maia-2 inference in the offscreen document
+        ensureEngineDocument()
+            .then(() => chrome.runtime.sendMessage({
+                target: 'titan-offscreen-engine', kind: 'maia-infer',
+                tabId: sender.tab && sender.tab.id,
+                fen: msg.fen, lastUci: msg.lastUci,
+                eloSelf: msg.eloSelf, eloOppo: msg.eloOppo
+            }))
+            .then(res => sendResponse(res || { error: 'Maia: no response' }))
+            .catch(() => sendResponse({ error: 'Maia: offscreen unavailable' }));
+        return true;
+    } else if (msg.type === 'TITAN_MAIA_PROGRESS' && sender.url === ENGINE_HOST_URL) {
+        // download progress from the offscreen Maia worker -> the
+        // tab that requested the download
+        if (Number.isInteger(msg.tabId)) {
+            chrome.tabs.sendMessage(msg.tabId, { type: 'TITAN_MAIA_PROGRESS', pct: msg.pct }).catch(() => {});
+        }
+    } else if (msg.type === 'SET_STREAM_MODE') {
+        chrome.tabs.query({ url: GAME_URLS }, (tabs) => {
+            tabs.forEach(tab => {
+                chrome.tabs.sendMessage(tab.id, {
+                    type: 'SET_STREAM_MODE',
+                    enabled: !!msg.enabled
+                }).catch(() => {});
+            });
+        });
+        sendResponse({ success: true });
     }
     
     return true;

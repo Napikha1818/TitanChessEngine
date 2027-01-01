@@ -545,9 +545,30 @@
     }
 
     // player-relative score (candidate values are stored White-relative).
-    function playerScoreOf(kind, whiteValue) {
-        const playerWhite = (T.myTurnColor || (T.currentFen || '').split(' ')[1] || 'w') === 'w';
-        return playerWhite ? whiteValue : -whiteValue;
+    // playerWhite may be passed explicitly (review classification
+    // grades moves by the MOVER, who is not always "the player").
+    function resolvePlayerWhite() {
+        return (T.myTurnColor || (T.currentFen || '').split(' ')[1] || 'w') === 'w';
+    }
+
+    function playerScoreOf(kind, whiteValue, playerWhite) {
+        const pw = playerWhite === undefined ? resolvePlayerWhite() : playerWhite;
+        return pw ? whiteValue : -whiteValue;
+    }
+
+    // expected points (0..1) for a White-relative score from the
+    // point of view of `povWhite` — the chess.com Classification V2
+    // logistic curve
+    function epOfScore(kind, whiteValue, povWhite) {
+        const v = povWhite ? whiteValue : -whiteValue;
+        if (kind === 'mate') {
+            const n = Math.min(Math.abs(v), 25);
+            return v > 0
+                ? Math.max(0.9, 1 - 0.004 * n)
+                : Math.min(0.09, Math.max(0.01, 0.004 * n));
+        }
+        const cp = Math.max(-1500, Math.min(1500, v));
+        return 1 / (1 + Math.exp(-0.00368208 * cp));
     }
 
     // centipawns for the percentage-share softmax. Deliberately NOT
@@ -555,8 +576,8 @@
     // 1600 - 25*plies-to-mate so mate-in-2 still outranks mate-in-5,
     // and cp is clamped at +-900 so a crush (-15.0) doesn't flatten
     // every candidate to an identical share (the old 33/33/33 bug).
-    function candidateShareCp(cand) {
-        const v = playerScoreOf(cand.kind, cand.value);
+    function candidateShareCp(cand, povWhite) {
+        const v = playerScoreOf(cand.kind, cand.value, povWhite);
         if (cand.kind === 'mate') {
             const plies = Math.min(Math.abs(v), 24);
             return (v > 0 ? 1 : -1) * (1600 - 25 * plies);
@@ -605,19 +626,20 @@
     // a pawn push or a safe capture gives nothing up. returns
     // { net, offered }: net = movedValue - capturedValue,
     // offered = the value of the piece being risked (0 if safe).
-    function sacrificeInfo(move) {
+    function sacrificeInfo(move, posArg) {
         const none = { net: 0, offered: 0 };
-        if (!T.lastPos || !move || move.length < 4) return none;
+        const pos = posArg || T.lastPos;
+        if (!pos || !move || move.length < 4) return none;
         const idxOf = sq => (7 - (parseInt(sq[1]) - 1)) * 8 + 'abcdefgh'.indexOf(sq[0]);
-        const moving = T.lastPos[idxOf(move.substring(0, 2))];
+        const moving = pos[idxOf(move.substring(0, 2))];
         if (!moving) return none;
         const movedIsWhite = moving === moving.toUpperCase();
         const movedVal = PIECE_VALUES[moving.toUpperCase()] || 0;
         if (!movedVal || movedVal >= 100) return none;
-        const attackers = attackersOf(idxOf(move.substring(2, 4)), !movedIsWhite);
+        const attackers = attackersOf(idxOf(move.substring(2, 4)), !movedIsWhite, pos);
         if (!attackers.length) return none;
         if (movedVal <= Math.min(...attackers)) return none;
-        const captured = T.lastPos[idxOf(move.substring(2, 4))];
+        const captured = pos[idxOf(move.substring(2, 4))];
         return {
             net: movedVal - (captured ? (PIECE_VALUES[captured.toUpperCase()] || 0) : 0),
             offered: movedVal
@@ -626,25 +648,17 @@
 
     // eval gap between the best and second candidate (share-cp
     // units). a big gap means this was the only good move.
-    function evalGapCp() {
-        const c = T.candidates;
+    function evalGapCp(cands, povWhite) {
+        const c = cands || T.candidates;
         if (!c || !c[0] || !c[1]) return 0;
-        return candidateShareCp(c[0]) - candidateShareCp(c[1]);
+        return candidateShareCp(c[0], povWhite) - candidateShareCp(c[1], povWhite);
     }
 
     // expected-points (win probability, 0..1) for a candidate's
     // score from the player's point of view — the same logistic
     // curve chess.com's Classification V2 uses to grade moves.
     function playerEP(kind, whiteValue) {
-        const v = playerScoreOf(kind, whiteValue); // player POV: cp or mate-in-N
-        if (kind === 'mate') {
-            const n = Math.min(Math.abs(v), 25);
-            return v > 0
-                ? Math.max(0.9, 1 - 0.004 * n)
-                : Math.min(0.09, Math.max(0.01, 0.004 * n));
-        }
-        const cp = Math.max(-1500, Math.min(1500, v));
-        return 1 / (1 + Math.exp(-0.00368208 * cp));
+        return epOfScore(kind, whiteValue, resolvePlayerWhite());
     }
 
     // destination badge, following chess.com Classification V2:
@@ -667,22 +681,31 @@
     //      <=0.02 / <=0.05 / <=0.10 / <=0.20 / above (chess.com V2)
     // lossEP: expected points lost by the shown move vs the best
     // line (0 for the engine best move itself).
-    function buildDestBadge(move, lossEP) {
-        const s = T.evalScore;
+    // ctx (optional): { evalScore, candidates, playerWhite, pos } —
+    // supplies a SNAPSHOT position instead of the live globals so
+    // the live-review classifier can grade moves from earlier
+    // positions with the exact same chess.com V2 rules. playerWhite
+    // is the colour the badge is graded FOR (the mover).
+    function buildDestBadge(move, lossEP, ctx) {
+        const s = (ctx && ctx.evalScore !== undefined) ? ctx.evalScore : T.evalScore;
         if (!s) return null;
-        const v = playerScoreOf(s.kind, s.value); // player POV: cp or mate-in
+        const cands = (ctx && ctx.candidates !== undefined) ? ctx.candidates : T.candidates;
+        const povWhite = (ctx && ctx.playerWhite !== undefined) ? ctx.playerWhite : undefined;
+        const v = playerScoreOf(s.kind, s.value, povWhite); // POV: cp or mate-in
         const isMateFor = s.kind === 'mate' && v > 0;
         const text = s.kind === 'mate'
             ? (v > 0 ? 'M' + Math.abs(v) : '-M' + Math.abs(v))
             : ((v >= 0 ? '+' : '') + (v / 100).toFixed(1));
         const loss = (lossEP === null || lossEP === undefined) ? 0 : lossEP;
         const isBest = loss < 0.005;
-        const epBest = playerEP(s.kind, s.value);
-        const second = (T.candidates && T.candidates[1]) ? T.candidates[1] : null;
-        const epSecond = second ? playerEP(second.kind, second.value) : null;
+        const epBest = povWhite === undefined ? playerEP(s.kind, s.value) : epOfScore(s.kind, s.value, povWhite);
+        const second = (cands && cands[1]) ? cands[1] : null;
+        const epSecond = second
+            ? (povWhite === undefined ? playerEP(second.kind, second.value) : epOfScore(second.kind, second.value, povWhite))
+            : null;
         const epGap = epSecond !== null ? epBest - epSecond : 0;
-        const gap = evalGapCp();
-        const sac = sacrificeInfo(move);
+        const gap = evalGapCp(cands, povWhite);
+        const sac = sacrificeInfo(move, ctx ? ctx.pos : undefined);
 
         if (isBest && sac.offered >= 3 && sac.net >= 2 && epBest >= 0.45 &&
             (epSecond === null || epSecond < 0.85)) {
@@ -700,16 +723,301 @@
         return { icon: '??', tier: 'blunder', text };
     }
 
-    // --- Maia-style human moves -------------------------------------
-    // The real Maia neural network predicts the move a human at a
-    // given rating would play. We approximate that natural feel
-    // with what is already here: candidates come from a shallow
-    // Stockfish search (see analyze()), then are re-ranked by
-    // human priors — captures, developing minors, castling and
-    // center pushes feel human; hanging a piece for nothing does
-    // not. The ELO slider doubles as the human's rating: at low
-    // ratings the priors dominate, at high ratings the engine's
-    // own ranking takes over.
+    // --- SAN notation ---------------------------------------------------
+    // the widget + live review show real SAN (Nf3, exd5, O-O, e8=Q+)
+    // instead of raw coordinates. disambiguation and check/mate
+    // suffixes come from MaiaLib's legal-move generator; falls back
+    // to raw UCI when MaiaLib is unavailable (test environments).
+    function sqIdxOf(nm) { return 'abcdefgh'.indexOf(nm[0]) + 8 * (parseInt(nm[1], 10) - 1); }
+
+    function applyUciToBoard(board, uci, whiteToMove) {
+        const b = board.slice();
+        const from = sqIdxOf(uci.slice(0, 2));
+        const to = sqIdxOf(uci.slice(2, 4));
+        const piece = b[from];
+        if (!piece) return b;
+        const pawnEp = piece.toUpperCase() === 'P' && !board[to] && (from % 8) !== (to % 8);
+        b[to] = uci.length > 4 ? (whiteToMove ? uci[4].toUpperCase() : uci[4]) : piece;
+        b[from] = null;
+        if (pawnEp) b[to + (whiteToMove ? -8 : 8)] = null;
+        if (piece.toUpperCase() === 'K') {
+            if (to === 6) { b[5] = b[7]; b[7] = null; }
+            else if (to === 2) { b[3] = b[0]; b[0] = null; }
+            else if (to === 62) { b[61] = b[63]; b[63] = null; }
+            else if (to === 58) { b[59] = b[56]; b[56] = null; }
+        }
+        return b;
+    }
+
+    function fenFromBoard(board, whiteToMove) {
+        const rows = [];
+        for (let r = 7; r >= 0; r--) {
+            let row = '', empty = 0;
+            for (let f = 0; f < 8; f++) {
+                const pc = board[f + 8 * r];
+                if (pc) { if (empty) { row += empty; empty = 0; } row += pc; }
+                else empty++;
+            }
+            if (empty) row += empty;
+            rows.push(row);
+        }
+        return rows.join('/') + (whiteToMove ? ' w' : ' b') + ' - - 0 1';
+    }
+
+    function toSan(uci, fen) {
+        const M = window.MaiaLib;
+        if (!M || !uci || uci.length < 4 || !fen) return uci || '';
+        try {
+            const parsed = M.parseFen(fen);
+            const board = parsed.board, whiteToMove = parsed.whiteToMove;
+            const from = sqIdxOf(uci.slice(0, 2));
+            const to = sqIdxOf(uci.slice(2, 4));
+            const piece = board[from];
+            if (!piece) return uci;
+            const type = piece.toUpperCase();
+            const dest = uci.slice(2, 4);
+            const isEp = type === 'P' && !board[to] && (from % 8) !== (to % 8);
+            const capture = !!board[to] || isEp;
+            let san;
+            if (type === 'K' && Math.abs((to % 8) - (from % 8)) === 2) {
+                san = (to % 8) > (from % 8) ? 'O-O' : 'O-O-O';
+            } else if (type === 'P') {
+                san = (capture ? 'abcdefgh'[from % 8] + 'x' : '') + dest +
+                    (uci.length > 4 ? '=' + uci[4].toUpperCase() : '');
+            } else {
+                san = type;
+                const others = M.legalMoves(fen).filter(m =>
+                    m.slice(2, 4) === dest && m.slice(0, 2) !== uci.slice(0, 2) &&
+                    ((board[sqIdxOf(m.slice(0, 2))] || '').toUpperCase() === type));
+                if (others.length) {
+                    const sameFile = others.some(m => m[0] === uci[0]);
+                    const sameRank = others.some(m => m[1] === uci[1]);
+                    if (!sameFile) san += uci[0];
+                    else if (!sameRank) san += uci[1];
+                    else san += uci.slice(0, 2);
+                }
+                if (capture) san += 'x';
+                san += dest;
+            }
+            const after = applyUciToBoard(board, uci, whiteToMove);
+            const kingCh = whiteToMove ? 'k' : 'K';
+            let ks = -1;
+            for (let i = 0; i < 64; i++) if (after[i] === kingCh) { ks = i; break; }
+            if (ks >= 0 && M.isAttacked(after, ks, whiteToMove)) {
+                san += M.legalMoves(fenFromBoard(after, !whiteToMove)).length ? '+' : '#';
+            }
+            return san;
+        } catch (e) { return uci; }
+    }
+
+    // --- analysis snapshots + real-time review classification ---------
+    // every finished analysis is snapshotted keyed by position, so
+    // when a move lands we can grade it instantly from the lines we
+    // already computed for the position it was played in — the same
+    // data chess.com's review uses, with zero extra searches in the
+    // common case. a played move that falls outside the cached
+    // top-3 resolves once the RESULTING position's analysis lands:
+    // EP before = best line; EP after = 1 - opponent EP in the new
+    // position.
+    const analysisCache = new Map();
+    const pendingReviews = [];
+    let reviewHandler = null;
+
+    function fenKeyOf(fen) { return String(fen || '').split(' ').slice(0, 4).join(' '); }
+
+    function snapshotAnalysis() {
+        const fen = T.currentFen;
+        if (!fen || !T.evalScore) return;
+        const key = fenKeyOf(fen);
+        analysisCache.set(key, {
+            fen,
+            candidates: (T.candidates || []).filter(Boolean).map(c => ({ ...c })),
+            evalScore: { ...T.evalScore },
+            pos: T.lastPos ? T.lastPos.slice() : null
+        });
+        while (analysisCache.size > 60) analysisCache.delete(analysisCache.keys().next().value);
+        resolvePendingReviews(key);
+    }
+
+    function classifyFromSnapshots(snapPrev, uci, snapAfter) {
+        const cands = snapPrev.candidates;
+        if (!cands.length) return null;
+        const moverWhite = (snapPrev.fen.split(' ')[1] || 'w') === 'w';
+        const epBest = epOfScore(cands[0].kind, cands[0].value, moverWhite);
+        const played = cands.find(c => c.move.substring(0, 4) === uci.substring(0, 4));
+        let lossEP;
+        if (played) {
+            lossEP = Math.max(0, epBest - epOfScore(played.kind, played.value, moverWhite));
+        } else if (snapAfter && snapAfter.evalScore) {
+            const epOppAfter = epOfScore(snapAfter.evalScore.kind, snapAfter.evalScore.value, !moverWhite);
+            lossEP = Math.max(0, epBest - (1 - epOppAfter));
+        } else {
+            return 'pending';
+        }
+        const badge = buildDestBadge(uci, lossEP, {
+            evalScore: snapPrev.evalScore, candidates: cands,
+            playerWhite: moverWhite, pos: snapPrev.pos
+        });
+        if (!badge) return null;
+        return {
+            uci, dest: uci.substring(2, 4), badge,
+            san: toSan(uci, snapPrev.fen),
+            moverWhite,
+            num: parseInt((snapPrev.fen.split(' ')[5] || '1'), 10) || 1
+        };
+    }
+
+    function resolvePendingReviews(newFenKey) {
+        for (let i = pendingReviews.length - 1; i >= 0; i--) {
+            const p = pendingReviews[i];
+            if (p.afterKey !== newFenKey) continue;
+            pendingReviews.splice(i, 1);
+            const snapPrev = analysisCache.get(p.prevKey);
+            const snapAfter = analysisCache.get(newFenKey);
+            if (!snapPrev) continue;
+            const res = classifyFromSnapshots(snapPrev, p.uci, snapAfter);
+            if (res && res !== 'pending' && reviewHandler) reviewHandler(res);
+        }
+    }
+
+    // grade a just-played move. returns the classification right
+    // away when the played move is in the cached top-3 lines of the
+    // origin position; 'pending' when it must wait for the resulting
+    // position's analysis (the review handler fires then); null
+    // when the origin position was never analyzed.
+    function classifyPlayedMove(prevFen, uci, newFen) {
+        if (!prevFen || !uci || uci.length < 4) return null;
+        const snapPrev = analysisCache.get(fenKeyOf(prevFen));
+        if (!snapPrev) return null;
+        const snapAfter = newFen ? analysisCache.get(fenKeyOf(newFen)) : null;
+        const res = classifyFromSnapshots(snapPrev, uci, snapAfter);
+        if (res === 'pending') {
+            pendingReviews.push({ prevKey: fenKeyOf(prevFen), afterKey: fenKeyOf(newFen), uci });
+            while (pendingReviews.length > 8) pendingReviews.shift();
+            return 'pending';
+        }
+        return res;
+    }
+
+    function setReviewHandler(fn) { reviewHandler = fn; }
+
+    // --- real Maia-2 neural model client ------------------------------
+    // the network itself runs in the offscreen document (ONNX
+    // Runtime Web — see maia/maia-worker.js + offscreen host)
+    // because content scripts can't reliably spin up WASM workers
+    // under page CSP. this is the thin client: trigger the one-time
+    // model download, then ask for the human move distribution.
+    const MAIA_MODEL_URLS = [
+        'https://raw.githubusercontent.com/NabilK97/ChessApp/main/public/maia/maia2-rapid.onnx',
+        'https://dxg7.github.io/maia-chess-models/maia2_blitz.fp16.onnx'
+    ];
+    let maiaReady = (T.maiaModelState === 'ready');
+    let maiaLoadPromise = null;
+
+    function maiaStorageSet(obj) {
+        try {
+            if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+                chrome.storage.local.set(obj);
+            }
+        } catch (e) {}
+    }
+
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
+        chrome.runtime.onMessage.addListener((msg) => {
+            if (!msg || typeof msg.type !== 'string') return;
+            if (msg.type === 'TITAN_MAIA_PROGRESS') {
+                T.maiaModelPct = msg.pct || 0;
+                if (window.TitanWidget && window.TitanWidget.syncMaiaStatus) window.TitanWidget.syncMaiaStatus();
+            }
+        });
+    }
+
+    function setMaiaState(state) {
+        T.maiaModelState = state;
+        if (state !== 'downloading') T.maiaModelPct = state === 'ready' ? 100 : 0;
+        maiaStorageSet({ maiaModelState: state });
+        if (window.TitanWidget && window.TitanWidget.syncMaiaStatus) window.TitanWidget.syncMaiaStatus();
+    }
+
+    // download (once — Cache-API cached inside the offscreen
+    // worker) and load the Maia-2 weights. safe to call repeatedly;
+    // resolves true when the neural model can suggest moves.
+    function ensureMaiaModel() {
+        if (maiaReady) return Promise.resolve(true);
+        if (maiaLoadPromise) return maiaLoadPromise;
+        if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage) {
+            return Promise.resolve(false);
+        }
+        setMaiaState('downloading');
+        maiaLoadPromise = chrome.runtime.sendMessage({ type: 'TITAN_MAIA_LOAD', urls: MAIA_MODEL_URLS })
+            .then(res => {
+                const ok = !!(res && res.ok);
+                maiaReady = ok;
+                setMaiaState(ok ? 'ready' : 'error');
+                return ok;
+            })
+            .catch(() => { setMaiaState('error'); return false; })
+            .finally(() => { maiaLoadPromise = null; });
+        return maiaLoadPromise;
+    }
+
+    // human move distribution for a position from the neural model:
+    // { moves: [{uci, p}], value, mirrored } — or null on timeout /
+    // failure (callers fall back to the heuristic humanizer below).
+    function maiaSuggest(fen) {
+        if (!maiaReady || !fen) return Promise.resolve(null);
+        const M = window.MaiaLib;
+        const bucket = M ? M.eloCategory(T.currentElo) : 5;
+        let timer = null;
+        const timeout = new Promise(resolve => {
+            timer = setTimeout(() => resolve(null), 8000);
+        });
+        let request;
+        try {
+            request = chrome.runtime.sendMessage({
+                type: 'TITAN_MAIA_INFER', fen,
+                lastUci: T.lastMoveUci || '',
+                eloSelf: bucket, eloOppo: bucket
+            }).then(res => {
+                clearTimeout(timer);
+                return (res && res.moves && res.moves.length) ? res : null;
+            }).catch(() => { clearTimeout(timer); return null; });
+        } catch (e) {
+            clearTimeout(timer);
+            return Promise.resolve(null);
+        }
+        return Promise.race([request, timeout]);
+    }
+
+    // sample one human move from the Maia distribution. the rating
+    // slider sharpens it: casual levels roll the weighted dice,
+    // master level mostly takes the model's top choice.
+    function sampleMaiaMove(moves) {
+        if (!moves || !moves.length) return null;
+        const elo = parseInt(T.currentElo, 10) || 1500;
+        const top = moves.slice(0, 5);
+        if (elo >= 2200) return top[0];
+        const sharp = elo >= 1900 ? 2 : 1;
+        const weights = top.map(m => Math.pow(Math.max(0.0001, m.p), sharp));
+        const sum = weights.reduce((a, b) => a + b, 0) || 1;
+        let r = Math.random() * sum;
+        for (let i = 0; i < top.length; i++) {
+            r -= weights[i];
+            if (r <= 0) return top[i];
+        }
+        return top[0];
+    }
+
+    // --- heuristic Maia fallback --------------------------------------
+    // Until the real Maia-2 model has downloaded (or if inference
+    // fails), approximate its human feel with what's here:
+    // candidates from a shallow Stockfish search (see analyze())
+    // re-ranked by human priors — captures, developing minors,
+    // castling and center pushes feel human; hanging a piece for
+    // nothing does not. The ELO slider doubles as the human's
+    // rating: at low ratings the priors dominate, at high ratings
+    // the engine's own ranking takes over. refreshMaiaArrows()
+    // swaps in the neural pick automatically once it's ready.
     function humanPrior(move) {
         if (!T.lastPos || !move || move.length < 4) return 0;
         const idxOf = sq => (7 - (parseInt(sq[1]) - 1)) * 8 + 'abcdefgh'.indexOf(sq[0]);
@@ -773,6 +1081,36 @@
     function buildMoveList(bestMove) {
         if (T.maiaMode) {
             const palette = ['#29b6f6', '#f7b500', '#e03131'];
+            // real Maia-2 pick for THIS position (set by
+            // refreshMaiaArrows): primary arrow = the neural human
+            // move with its model probability; Stockfish candidates
+            // fill the remaining slots. the pick is graded with the
+            // engine line when we have one (chess.com V2 EP loss);
+            // without a line there is no badge yet — the live review
+            // grades the played move when it actually happens.
+            const picked = (T._maiaPick && T._maiaPick.fenKey === fenKeyOf(T.currentFen)) ? T._maiaPick : null;
+            if (picked && picked.uci) {
+                const list = [{ move: picked.uci, color: palette[0] }];
+                if (picked.pct !== null && picked.pct !== undefined && Math.round(picked.pct * 100) >= 2) {
+                    list[0].pct = Math.round(picked.pct * 100);
+                }
+                const byKey = {};
+                (T.candidates || []).forEach(c => { if (c && c.move) byKey[c.move.substring(0, 4)] = c; });
+                for (const cu of Object.keys(byKey)) {
+                    if (list.length >= 3) break;
+                    if (cu === picked.uci.substring(0, 4)) continue;
+                    list.push({ move: byKey[cu].move, color: palette[list.length] });
+                }
+                if (list.length === 1) delete list[0].color;
+                const cand = byKey[picked.uci.substring(0, 4)];
+                if (cand && T.evalScore) {
+                    const loss = Math.max(0, playerEP(T.evalScore.kind, T.evalScore.value) -
+                        playerEP(cand.kind, cand.value));
+                    const badge = buildDestBadge(picked.uci, loss);
+                    if (badge) list[0].destBadge = badge;
+                }
+                return list;
+            }
             let entries = [];
             if (T.multiPvEnabled && T.candidates.length) {
                 entries = T.candidates
@@ -847,14 +1185,47 @@
             if (window.TitanWidget) window.TitanWidget.updateQueueDisplay();
         }
 
+        // snapshot this analysis for the live-review classifier
+        snapshotAnalysis();
+
         // always store the result — monitor() will decide
         // whether to display it based on whose turn it is.
         const list = buildMoveList(move);
+        list.forEach(a => { a.san = a.san || toSan(a.move, T.currentFen); });
         T.pendingArrows = [...list];
         T.arrows = list;
         T.forceRedraw = true;
         D.draw(true);
         if (window.TitanWidget && window.TitanWidget.updateMoveDisplay) window.TitanWidget.updateMoveDisplay();
+        refreshMaiaArrows();
+    }
+
+    // Maia mode + neural model ready: replace the primary arrow
+    // with the model's human pick as soon as inference returns
+    // (Stockfish arrows show in the meantime; the heuristic
+    // humanizer covers the download window). stale results for a
+    // position that has already changed are dropped.
+    function refreshMaiaArrows() {
+        if (!T.maiaMode) return;
+        const fenAtCall = T.currentFen;
+        if (!fenAtCall) return;
+        ensureMaiaModel(); // background download kick (no-op once ready)
+        if (!maiaReady) return;
+        maiaSuggest(fenAtCall).then(res => {
+            if (!res || !res.moves || !res.moves.length) return;
+            if (!T.maiaMode) return;
+            if (fenKeyOf(T.currentFen) !== fenKeyOf(fenAtCall)) return;
+            const pick = sampleMaiaMove(res.moves);
+            if (!pick) return;
+            T._maiaPick = { uci: pick.uci.substring(0, 4), pct: pick.p, fenKey: fenKeyOf(fenAtCall) };
+            const list = buildMoveList(pick.uci);
+            list.forEach(a => { a.san = a.san || toSan(a.move, T.currentFen); });
+            T.pendingArrows = [...list];
+            T.arrows = list;
+            T.forceRedraw = true;
+            D.draw(true);
+            if (window.TitanWidget && window.TitanWidget.updateMoveDisplay) window.TitanWidget.updateMoveDisplay();
+        });
     }
 
     // switch to combat-level config on the running engine
@@ -901,6 +1272,9 @@
 
     window.TitanEngine = {
         ELO_LEVELS, ELO_LABELS, ELO_CONFIG, COMBAT_CONFIG, PLAY_STYLES,
-        initEngine, setElo, analyze, showMove, applyCombatConfig, preAnalyze, setPlayStyle
+        initEngine, setElo, analyze, showMove, applyCombatConfig, preAnalyze, setPlayStyle,
+        classifyPlayedMove, setReviewHandler, ensureMaiaModel, maiaSuggest,
+        sampleMaiaMove, toSan, MAIA_MODEL_URLS,
+        get maiaReady() { return maiaReady; }
     };
 })();

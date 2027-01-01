@@ -1,0 +1,22 @@
+Titan Chess — Maia-2 human move model integration
+====================================================
+
+Model weights (downloaded once at runtime, cached in the browser):
+  Maia-2 rapid ONNX export of the CSSLab Maia-2 weights.
+  Maia-2 is published by the Computational Social Science Lab
+  (University of Toronto) et al. under the MIT License:
+  https://github.com/CSSLab/maia2 — "a human-like chess engine"
+  trained on millions of human games. Research:
+  https://arxiv.org/abs/2008.10006
+  ONNX export hosted in the ChessApp project (NabilK97/ChessApp).
+
+Move list (moves.json, 1880 canonical moves):
+  Ordering follows the Maia-2 reference implementation
+  (maia2/utils.py in CSSLab/maia2, MIT License).
+
+ONNX Runtime Web (ort.wasm.min.js, ort-wasm-simd-threaded.wasm):
+  Copyright (c) Microsoft Corporation. MIT License.
+  https://github.com/microsoft/onnxruntime
+
+Stockfish (engine/):
+  GPLv3 — see engine/Copying.txt.

@@ -235,6 +235,26 @@
         return el;
     }
 
+    // live-review chip pinned to the top-right corner of the square
+    // the just-played move landed on — tier colors match the widget
+    // classification badge so the board reads at a glance
+    function createReviewBadgeEl(orientation) {
+        const rb = T.reviewBadge;
+        if (!rb || !rb.dest) return null;
+        const pos = sqToTransform(rb.dest, orientation);
+        if (!pos) return null;
+        const el = document.createElement('div');
+        el.className = 'titan-review-badge';
+        el.style.cssText = 'position:absolute;width:12.5%;height:12.5%;display:flex;justify-content:flex-end;align-items:flex-start;' +
+            'padding:2% 3% 0 0;pointer-events:none;' +
+            `transform:translate(${pos.xPct}%,${pos.yPct}%);`;
+        const span = document.createElement('span');
+        span.className = 'bd-' + (rb.tier || 'neutral');
+        span.textContent = rb.icon || '';
+        el.appendChild(span);
+        return el;
+    }
+
     // main render function — clears previous overlays and draws
     // whatever is in T.arrows[]. called from monitor loop.
     function draw(force) {
@@ -246,9 +266,10 @@
             // re-analysis of the same position must not blink the arrows
             const sig = JSON.stringify([
                 (T.arrows || []).map(a => [a.move, a.color || '', a.pct || '', a.destBadge ? a.destBadge.icon + a.destBadge.tier + a.destBadge.text : '']),
-                T.arrowMode, T.arrowColor, T.arrowStyle, B.getPlayerColor()
+                T.arrowMode, T.arrowColor, T.arrowStyle, B.getPlayerColor(),
+                !!T.streamMode, T.reviewBadge ? T.reviewBadge.dest + T.reviewBadge.tier + T.reviewBadge.icon : ''
             ]);
-            if (sig === lastDrawSig && container.querySelector('.titan-arrow, .titan-highlight')) {
+            if (sig === lastDrawSig && container.querySelector('.titan-arrow, .titan-highlight, .titan-review-badge')) {
                 T.forceRedraw = false;
                 updateEvalBar();
                 return;
@@ -256,16 +277,19 @@
 
             // clear previous arrows/highlights only — the eval bar
             // lives in the same container and must survive redraws
-            container.querySelectorAll('.titan-arrow, .titan-highlight, .titan-move-badge, .titan-eval-badge').forEach(el => el.remove());
+            container.querySelectorAll('.titan-arrow, .titan-highlight, .titan-move-badge, .titan-eval-badge, .titan-review-badge').forEach(el => el.remove());
 
-            if (!T.arrows.length) { lastDrawSig = sig; updateEvalBar(); return; }
+            // stream mode: one clean best-move arrow, no clutter
+            const arrowsToDraw = T.streamMode ? (T.arrows || []).slice(0, 1) : (T.arrows || []);
 
             const orientation = B.getPlayerColor() === 'w' ? 'white' : 'black';
             const color = T.arrowColor || '#00f2ff';
 
             T.forceRedraw = false;
 
-            T.arrows.forEach((a, idx) => {
+            if (!arrowsToDraw.length && !T.reviewBadge) { lastDrawSig = sig; updateEvalBar(); return; }
+
+            arrowsToDraw.forEach((a, idx) => {
                 if (!a || !a.move || a.move.length < 4) return;
                 const from = a.move.substring(0, 2), to = a.move.substring(2, 4);
                 const arrowColor = a.color || color;
@@ -281,11 +305,17 @@
                     if (arrowEl) container.appendChild(arrowEl);
                 }
 
-                const pctBadge = createMoveBadge(a, orientation, idx + 1, color);
-                if (pctBadge) container.appendChild(pctBadge);
+                if (!T.streamMode) {
+                    const pctBadge = createMoveBadge(a, orientation, idx + 1, color);
+                    if (pctBadge) container.appendChild(pctBadge);
+                }
                 const destBadge = createDestBadge(a, orientation);
                 if (destBadge) container.appendChild(destBadge);
             });
+
+            const reviewEl = createReviewBadgeEl(orientation);
+            if (reviewEl) container.appendChild(reviewEl);
+
             lastDrawSig = sig;
             updateEvalBar();
         } catch (err) {
@@ -298,6 +328,23 @@
         lastDrawSig = null;
         if (overlayContainer) {
             overlayContainer.querySelectorAll('.titan-arrow, .titan-highlight, .titan-move-badge, .titan-eval-badge').forEach(el => el.remove());
+        }
+    }
+
+    // live-review badge lifecycle: shown on the destination square
+    // of the move that was just played, replaced by the next one,
+    // cleared on new games
+    function setReviewBadge(dest, tier, icon) {
+        T.reviewBadge = dest ? { dest, tier, icon } : null;
+        lastDrawSig = null;
+        draw(true);
+    }
+
+    function clearReviewBadge() {
+        T.reviewBadge = null;
+        lastDrawSig = null;
+        if (overlayContainer) {
+            overlayContainer.querySelectorAll('.titan-review-badge').forEach(el => el.remove());
         }
     }
 
@@ -345,5 +392,5 @@
         // actual init happens on first draw() call via ensureOverlay()
     }
 
-    window.TitanDraw = { draw, clearArrows, initCanvas, updateEvalBar };
+    window.TitanDraw = { draw, clearArrows, initCanvas, updateEvalBar, setReviewBadge, clearReviewBadge };
 })();
