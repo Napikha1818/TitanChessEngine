@@ -177,7 +177,31 @@
         document.body.appendChild(widget);
         makeWidgetDraggable();
         setupWidgetEvents();
+        enhanceKeyboardAccess(widget);
         loadWidgetSettings();
+    }
+
+    // keyboard access for the div-based controls: most widget
+    // controls are clickable divs/cards rather than <button>s, so
+    // give them button roles + tab stops and let Enter/Space
+    // activate them exactly like a real button
+    function enhanceKeyboardAccess(widget) {
+        const selector = '.action-btn, .mode-btn, .engine-preset-card, .arrow-mode-card,' +
+            ' .arrow-color-card, .arrow-style-card, .play-style-card,' +
+            ' .eval-toggle-card, .multi-toggle-card, .theme-card,' +
+            ' .color-box-advanced, .theme-option, .elo-step, .tool-icon,' +
+            ' .widget-tab, .widget-icon';
+        widget.querySelectorAll(selector).forEach(el => {
+            el.setAttribute('role', 'button');
+            el.setAttribute('tabindex', '0');
+        });
+        widget.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            const t = e.target && e.target.closest && e.target.closest(selector);
+            if (!t || t.tagName === 'BUTTON') return;
+            e.preventDefault();
+            t.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        });
     }
 
     // DOM builder helpers.

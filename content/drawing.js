@@ -80,8 +80,15 @@
         let host = board;
         if (board.tagName === 'CG-BOARD' && board.parentElement) host = board.parentElement;
         if (overlayContainer && host.contains(overlayContainer)) return overlayContainer;
+        // lichess-hosted overlays get the eval bar placed outside
+        // the board's left edge (see .on-lichess in widget.css) so
+        // it never covers lichess's coordinate numbers
+        const onLichess = board.tagName === 'CG-BOARD' ||
+            board.classList.contains('cg-board-wrap') || board.classList.contains('cg-board') ||
+            (board.querySelector && !!board.querySelector('cg-board')) ||
+            (board.closest && !!board.closest('.cg-wrap'));
         overlayContainer = document.createElement('div');
-        overlayContainer.className = 'titan-overlay';
+        overlayContainer.className = 'titan-overlay' + (onLichess ? ' on-lichess' : '');
         overlayContainer.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:100;';
         host.style.position = host.style.position || 'relative';
         host.appendChild(overlayContainer);

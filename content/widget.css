@@ -1684,3 +1684,44 @@
         transition-duration: 0.01ms !important;
     }
 }
+
+/* ==================== PROFESSIONAL POLISH ==================== */
+/* lichess: eval bar sits just outside the board's left edge so it
+   never covers lichess's coordinate numbers (host wrap has no
+   overflow clipping, unlike chess.com's board element) */
+.titan-overlay.on-lichess .titan-evalbar {
+    left: -18px;
+    width: 10px;
+}
+
+/* tactile press feedback (cards with their own :active keep theirs) */
+.action-btn:active, .mode-btn:active, .maia-toggle:active,
+.arrow-color-card:active, .eval-toggle-card:active,
+.multi-toggle-card:active, .play-style-card:active {
+    transform: scale(0.98);
+}
+
+/* gentle lift for the toggle cards that lacked hover motion */
+.eval-toggle-card, .multi-toggle-card, .play-style-card {
+    transition: transform 0.18s var(--ease-out), border-color 0.18s var(--ease-out), background 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out);
+}
+.eval-toggle-card:hover, .multi-toggle-card:hover, .play-style-card:hover {
+    transform: translateY(-1px);
+}
+
+/* calm breathing dot on the header LIVE pill */
+@keyframes titanDotPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(94, 234, 160, 0.45); }
+    50% { box-shadow: 0 0 0 5px rgba(94, 234, 160, 0); }
+}
+.header-status-pill .widget-status.connected {
+    animation: titanDotPulse 2.6s ease-in-out infinite;
+}
+
+/* reduced motion: also zero the stagger delays so content never
+   sits invisible waiting for its animation slot */
+@media (prefers-reduced-motion: reduce) {
+    #titan-widget *, .titan-overlay, .titan-overlay * {
+        animation-delay: 0ms !important;
+    }
+}

@@ -668,20 +668,31 @@
             const backRow = moverWhite ? 7 : 0; // rowFromTop of rank 1 / 8
             if (((fromIdx / 8) | 0) === backRow) s += 8; // developing a minor piece
         }
+        if (name === 'N') {
+            // the natural human knight squares (f3/c3/f6/c6)
+            const nat = moverWhite ? ['f3', 'c3'] : ['f6', 'c6'];
+            if (nat.includes(move.substring(2, 4))) s += 6;
+        }
         if (name === 'K' && Math.abs((toIdx % 8) - (fromIdx % 8)) === 2) s += 11; // castling
         if (name === 'P') {
             const toFile = toIdx % 8;
             if (toFile >= 2 && toFile <= 5) s += 4; // center pawn push
             const startRow = moverWhite ? 6 : 1;
             if (((fromIdx / 8) | 0) === startRow && Math.abs(toIdx - fromIdx) === 16) s += 3; // double push
+            if (['e4', 'd4', 'e5', 'd5'].includes(move.substring(2, 4))) s += 5; // claiming the center
         }
         // hanging the moved piece: a cheaper enemy attacker sits on
-        // the destination (same en-prise heuristic as sacrifices)
+        // the destination (same en-prise heuristic as sacrifices).
+        // fleeing a square where the piece was attacked to a safer
+        // one feels human too (retreats, exchanging up).
         if (movedVal > 0 && movedVal < 100) {
             const enemy = attackersOf(toIdx, !moverWhite);
-            if (enemy.length) {
-                const cheapest = Math.min(...enemy);
-                if (cheapest < movedVal) s -= Math.min(30, 8 + 5 * (movedVal - cheapest));
+            const cheapest = enemy.length ? Math.min(...enemy) : Infinity;
+            if (cheapest < movedVal) {
+                s -= Math.min(30, 8 + 5 * (movedVal - cheapest));
+            } else {
+                const fromAttackers = attackersOf(fromIdx, !moverWhite);
+                if (fromAttackers.length && Math.min(...fromAttackers) <= movedVal) s += 5;
             }
         }
         return s;
