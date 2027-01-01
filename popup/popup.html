@@ -13,7 +13,7 @@
 
         <div class="popup-status">
             <span class="popup-dot" id="statusDot"></span>
-            <span class="popup-status-text" id="statusText">Stockfish Engine Ready</span>
+            <span class="popup-status-text" id="statusText">LOCAL STOCKFISH ENGINE</span>
         </div>
 
         <div class="popup-info">
@@ -40,7 +40,26 @@
             <div class="popup-unlocked-text">ELO 3000 · Eval Bar · Play Styles<br>Everything included, nothing locked.</div>
         </div>
 
+        <div class="popup-controls">
+            <div class="popup-control-label">ENGINE STRENGTH</div>
+            <input type="range" id="eloRange" min="0" max="13" step="1" value="0" aria-label="Engine ELO">
+            <div class="popup-range-labels"><span>1000</span><span>3000</span></div>
+
+            <div class="popup-control-label">PLAY STYLE</div>
+            <div class="popup-seg" id="styleSeg">
+                <button type="button" data-style="aggressive">AGGRESSIVE</button>
+                <button type="button" data-style="balanced">BALANCED</button>
+                <button type="button" data-style="defensive">DEFENSIVE</button>
+            </div>
+
+            <div class="popup-toggle-row">
+                <span class="popup-control-label">EVAL BAR</span>
+                <button type="button" id="evalToggle" class="popup-toggle active" aria-pressed="true">ON</button>
+            </div>
+        </div>
+
         <div class="popup-tip">Open chess.com or lichess.org to use the widget</div>
+        <div class="popup-version">TITAN CHESS v1.3.0</div>
     </div>
 
     <script src="popup.js"></script>

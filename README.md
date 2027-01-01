@@ -3,7 +3,7 @@
 Open-source chess analysis extension for [chess.com](https://chess.com) and [lichess.org](https://lichess.org) (plus chessground-based boards).
 Powered by Stockfish WASM — runs entirely in your browser, no server needed.
 
-![Version](https://img.shields.io/badge/version-1.2.1-blue)
+![Version](https://img.shields.io/badge/version-1.3.0-blue)
 ![Manifest V3](https://img.shields.io/badge/manifest-v3-green)
 ![Engine](https://img.shields.io/badge/engine-Stockfish%20WASM-orange)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)

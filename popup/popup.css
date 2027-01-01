@@ -9,8 +9,8 @@ body {
     font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
     background:
-        radial-gradient(420px 200px at 15% -10%, rgba(0, 242, 255, 0.16) 0%, transparent 60%),
-        linear-gradient(150deg, #1a1a2e 0%, #0f0f1e 100%);
+        radial-gradient(420px 200px at 15% -10%, rgba(227, 179, 65, 0.16) 0%, transparent 60%),
+        linear-gradient(150deg, #1d1710 0%, #0d0b08 100%);
     color: #fff;
     overflow-x: hidden;
     animation: popupIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) backwards;
@@ -31,9 +31,9 @@ body {
 .popup-title {
     font-size: 24px;
     font-weight: 900;
-    color: #00f2ff;
+    color: #e3b341;
     letter-spacing: 4px;
-    text-shadow: 0 0 14px rgba(0, 242, 255, 0.5);
+    text-shadow: 0 0 14px rgba(227, 179, 65, 0.5);
 }
 
 .popup-subtitle {
@@ -45,12 +45,12 @@ body {
 }
 
 .popup-status {
-    background: rgba(0, 242, 255, 0.07);
+    background: rgba(227, 179, 65, 0.07);
     padding: 9px 12px;
     border-radius: 10px;
     text-align: center;
     margin-bottom: 14px;
-    border: 1px solid rgba(0, 242, 255, 0.25);
+    border: 1px solid rgba(227, 179, 65, 0.25);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -75,13 +75,13 @@ body {
 .popup-status-text {
     font-size: 11px;
     font-weight: 700;
-    color: #00f2ff;
+    color: #e3b341;
     letter-spacing: 0.4px;
 }
 
 .popup-info {
     background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(0, 242, 255, 0.16);
+    border: 1px solid rgba(227, 179, 65, 0.16);
     border-radius: 12px;
     margin-bottom: 12px;
     overflow: hidden;
@@ -97,7 +97,7 @@ body {
 }
 
 .popup-row:last-child { border-bottom: none; }
-.popup-row:hover { background: rgba(0, 242, 255, 0.05); }
+.popup-row:hover { background: rgba(227, 179, 65, 0.05); }
 
 .popup-label {
     font-size: 9px;
@@ -115,8 +115,8 @@ body {
 .popup-unlocked { color: #34d399; }
 
 .popup-unlocked-card {
-    background: linear-gradient(135deg, rgba(0, 242, 255, 0.12) 0%, rgba(0, 242, 255, 0.03) 100%);
-    border: 1px solid rgba(0, 242, 255, 0.25);
+    background: linear-gradient(135deg, rgba(227, 179, 65, 0.12) 0%, rgba(227, 179, 65, 0.03) 100%);
+    border: 1px solid rgba(227, 179, 65, 0.25);
     border-radius: 12px;
     padding: 13px;
     text-align: center;
@@ -125,7 +125,7 @@ body {
 
 .popup-unlocked-icon {
     font-size: 20px;
-    color: #00f2ff;
+    color: #e3b341;
     margin-bottom: 5px;
 }
 
@@ -145,4 +145,124 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
     * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* ---- live controls (mirror the in-page widget) ---- */
+.popup-controls {
+    margin-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.popup-control-label {
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    color: #9a8f7a;
+    margin-top: 6px;
+}
+
+#eloRange {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    outline: none;
+    cursor: pointer;
+}
+
+#eloRange::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #e3b341;
+    border: 2px solid #141005;
+    box-shadow: 0 0 8px rgba(227, 179, 65, 0.55);
+    cursor: pointer;
+}
+
+#eloRange::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #e3b341;
+    border: 2px solid #141005;
+    box-shadow: 0 0 8px rgba(227, 179, 65, 0.55);
+    cursor: pointer;
+}
+
+.popup-range-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9px;
+    color: #777;
+    letter-spacing: 1px;
+}
+
+.popup-seg {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+}
+
+.popup-seg button, .popup-toggle {
+    padding: 7px 2px;
+    font-family: inherit;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    color: #cfc7b4;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.popup-seg button:hover, .popup-toggle:hover {
+    border-color: rgba(227, 179, 65, 0.6);
+    transform: translateY(-1px);
+}
+
+.popup-seg button:active, .popup-toggle:active { transform: scale(0.97); }
+
+.popup-seg button.active {
+    background: #e3b341;
+    color: #161205;
+    border-color: transparent;
+}
+
+.popup-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.popup-toggle {
+    min-width: 54px;
+    border-radius: 999px;
+    padding: 6px 10px;
+}
+
+.popup-toggle.active {
+    background: #e3b341;
+    color: #161205;
+    border-color: transparent;
+}
+
+.popup-version {
+    text-align: center;
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: #6b6353;
+    margin-top: 10px;
+}
+
+button:focus-visible, #eloRange:focus-visible {
+    outline: 2px solid #e3b341;
+    outline-offset: 2px;
 }

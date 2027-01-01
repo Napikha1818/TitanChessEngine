@@ -330,7 +330,7 @@
             const playerPct = playerIsWhite ? whitePct : 100 - whitePct;
 
             // track shows the opponent's color, fill the player's.
-            evalBarEl.style.background = playerIsWhite ? '#2b2b2b' : '#e8e8e8';
+            evalBarEl.style.background = playerIsWhite ? 'rgba(22,22,22,0.55)' : 'rgba(232,232,232,0.55)';
             evalFillEl.style.background = playerIsWhite ? '#f5f5f5' : '#161616';
             evalFillEl.style.height = playerPct.toFixed(1) + '%';
         } catch (err) {

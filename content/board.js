@@ -433,6 +433,7 @@
     //   4. the running clock (.rclock.active on live game pages)
     // fallback: diff of successive scans — pieces that newly stand
     // on changed squares all belong to the side that just moved.
+    let lastGoodFen = null; // last successfully scanned FEN (drag freeze)
     let prevPosKey = null;
     let prevPosArrRef = new Array(64).fill(null);
     let trackedTurn = 'w';
@@ -569,11 +570,21 @@
                 return buildFen(pos, chessComTurn(pos, buildPlacement(pos)));
             }
 
+            // mid-drag on chessground the dragged piece (and its
+            // ghost) follow the cursor, so a scan right now would
+            // read the cursor square and flicker a bogus position.
+            // freeze the last good FEN until the drop settles.
+            if (lastGoodFen && board.querySelector('.dragging, .ghost')) {
+                return lastGoodFen;
+            }
+
             const count = parseGenericPieces(board, pos);
             T.lastPieceCount = count;
             if (count === 0) return null;
             T.lastPos = pos.slice();
-            return buildFen(pos, genericTurn(pos));
+            const fen = buildFen(pos, genericTurn(pos));
+            lastGoodFen = fen;
+            return fen;
         } catch (err) {
             console.error('[TitanChess] getFen error', err);
             return null;

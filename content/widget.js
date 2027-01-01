@@ -387,16 +387,16 @@
 
         const infoPanel = h('div', { cls: 'tab-content', style: 'display:none;', attrs: { 'data-content': 'info' } }, [
             h('div', { cls: 'info-container' }, [
-                infoSection('⚙️', 'Engine', [
+                infoSection('♛', 'Engine', [
                     infoRow('ENGINE', 'STOCKFISH (LOCAL)', null, true),
                     infoRow('STATUS', [
-                        h('span', { cls: 'status-dot connected' }),
-                        h('span', { cls: 'status-text', text: 'Connected' })
+                        h('span', { cls: 'status-dot' }),
+                        h('span', { cls: 'status-text', text: 'Starting…' })
                     ], 'info-status'),
                     infoRow('CURRENT ELO', '1000', 'info-elo', true),
                     infoRow('ELO RANGE', '1000 — 3000')
                 ]),
-                infoSection('🎯', 'Display', [
+                infoSection('◎', 'Display', [
                     infoRow('ARROW MODE', 'Arrow', 'info-arrow-mode'),
                     infoRow('ARROW COLOR', [
                         h('span', { cls: 'color-indicator', style: 'background:#00f2ff;' }),
@@ -407,7 +407,7 @@
                     infoRow('VERSION', [
                         h('span', { cls: 'info-version-badge' }, [
                             h('span', { cls: 'info-version-dot' }),
-                            'v1.2'
+                            'v1.3'
                         ])
                     ])
                 ]),
@@ -429,9 +429,9 @@
             h('div', { cls: 'arrow-section' }, [
                 h('div', { cls: 'section-label', text: 'PLAY STYLE' }),
                 h('div', { cls: 'play-style-grid' }, [
-                    card('play-style-icon', '🔥', 'play-style-title', 'AGGRESSIVE', 'play-style-desc', ['Hunts wins,', h('br'), 'avoids draws'], 'play-style-card', { 'data-style': 'aggressive' }),
-                    card('play-style-icon', '⚖️', 'play-style-title', 'BALANCED', 'play-style-desc', ['Solid,', h('br'), 'engine default'], 'play-style-card active', { 'data-style': 'balanced' }),
-                    card('play-style-icon', '🛡️', 'play-style-title', 'DEFENSIVE', 'play-style-desc', ['Drawish,', h('br'), 'stays solid'], 'play-style-card', { 'data-style': 'defensive' })
+                    card('play-style-icon', '⚔', 'play-style-title', 'AGGRESSIVE', 'play-style-desc', ['Hunts wins,', h('br'), 'avoids draws'], 'play-style-card', { 'data-style': 'aggressive' }),
+                    card('play-style-icon', '⚖', 'play-style-title', 'BALANCED', 'play-style-desc', ['Solid,', h('br'), 'engine default'], 'play-style-card active', { 'data-style': 'balanced' }),
+                    card('play-style-icon', '⛨', 'play-style-title', 'DEFENSIVE', 'play-style-desc', ['Drawish,', h('br'), 'stays solid'], 'play-style-card', { 'data-style': 'defensive' })
                 ]),
                 h('div', { cls: 'style-note', text: 'Changes how the engine values draws vs. winning chances.' })
             ])
@@ -441,7 +441,7 @@
             h('div', { cls: 'arrow-section' }, [
                 h('div', { cls: 'section-label', text: 'ARROW MODE' }),
                 h('div', { cls: 'arrow-mode-grid' }, [
-                    card('arrow-mode-icon', '🔆', 'arrow-mode-title', 'HIGHLIGHT', 'arrow-mode-desc', ['Square highlights'], 'arrow-mode-card', { 'data-mode': 'highlight' }),
+                    card('arrow-mode-icon', '☀', 'arrow-mode-title', 'HIGHLIGHT', 'arrow-mode-desc', ['Square highlights'], 'arrow-mode-card', { 'data-mode': 'highlight' }),
                     card('arrow-mode-icon', '➜', 'arrow-mode-title', 'ARROW', 'arrow-mode-desc', ['Directional arrows'], 'arrow-mode-card active', { 'data-mode': 'arrow' })
                 ])
             ]),
@@ -449,7 +449,7 @@
                 h('div', { cls: 'section-label', text: 'SUGGESTED MOVES' }),
                 h('div', { cls: 'arrow-mode-grid' }, [
                     card('eval-toggle-icon', '➜', 'eval-toggle-title', 'SINGLE', 'eval-toggle-desc', ['Best move only'], 'eval-toggle-card multi-toggle-card', { 'data-multi': 'false' }),
-                    card('eval-toggle-icon', '🎯', 'eval-toggle-title', 'TOP 3', 'eval-toggle-desc', ['3 moves + %'], 'eval-toggle-card multi-toggle-card active', { 'data-multi': 'true' })
+                    card('eval-toggle-icon', '▦', 'eval-toggle-title', 'TOP 3', 'eval-toggle-desc', ['3 moves + %'], 'eval-toggle-card multi-toggle-card active', { 'data-multi': 'true' })
                 ]),
                 h('div', { cls: 'style-note', text: '!! needs a sacrifice or the only good move; badges use Stockfish eval — a heuristic, not chess.com classification.' })
             ]),
@@ -480,8 +480,8 @@
             h('div', { cls: 'eval-section' }, [
                 h('div', { cls: 'section-label', text: 'EVALUATION BAR' }),
                 h('div', { cls: 'eval-toggle-grid' }, [
-                    card('eval-toggle-icon', '🌙', 'eval-toggle-title', 'OFF', 'eval-toggle-desc', ['Hide board bar'], 'eval-toggle-card', { 'data-eval': 'false' }),
-                    card('eval-toggle-icon', '📊', 'eval-toggle-title', 'ON', 'eval-toggle-desc', ['Show board bar'], 'eval-toggle-card active', { 'data-eval': 'true' })
+                    card('eval-toggle-icon', '☾', 'eval-toggle-title', 'OFF', 'eval-toggle-desc', ['Hide board bar'], 'eval-toggle-card', { 'data-eval': 'false' }),
+                    card('eval-toggle-icon', '▥', 'eval-toggle-title', 'ON', 'eval-toggle-desc', ['Show board bar'], 'eval-toggle-card active', { 'data-eval': 'true' })
                 ]),
                 h('div', { cls: 'eval-live', id: 'eval-live' }, [
                     h('div', { cls: 'eval-live-bar' }, [
@@ -536,9 +536,9 @@
         const root = document.createElement('div');
         root.appendChild(h('div', { cls: 'widget-header' }, [
             h('div', { cls: 'widget-title', text: 'TITAN CHESS' }),
-            h('span', { cls: 'header-status-pill', id: 'header-status-pill' }, [
-                h('span', { cls: 'widget-status connected', id: 'widget-status-dot' }),
-                h('span', { id: 'header-status-text', text: 'LOCAL' })
+            h('span', { cls: 'header-status-pill starting', id: 'header-status-pill' }, [
+                h('span', { cls: 'widget-status', id: 'widget-status-dot' }),
+                h('span', { id: 'header-status-text', text: 'STARTING' })
             ]),
             h('button', { cls: 'widget-minimize', attrs: { title: 'Minimize' }, text: '−' })
         ]));
@@ -602,7 +602,20 @@
                 if (isDragging) {
                     isDragging = false;
                     widget.classList.remove('dragging');
-                    if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+                    if (rafId !== null) {
+                        cancelAnimationFrame(rafId); rafId = null;
+                        // flush the final position before persisting
+                        const maxLeft = Math.max(4, window.innerWidth - 90);
+                        const maxTop = Math.max(4, window.innerHeight - 70);
+                        widget.style.left = Math.max(4, Math.min(startLeft + pendingX - startX, maxLeft)) + 'px';
+                        widget.style.top = Math.max(4, Math.min(startTop + pendingY - startY, maxTop)) + 'px';
+                        widget.style.right = 'auto';
+                    }
+                    // remember where the user parked the panel
+                    const l = parseFloat(widget.style.left), tp = parseFloat(widget.style.top);
+                    if (isFinite(l) && isFinite(tp)) {
+                        try { chrome.storage.local.set({ widgetPos: { left: l, top: tp } }); } catch (e) {}
+                    }
                 }
             }
 
@@ -979,7 +992,7 @@
     // runs once after widget creation. if you add a new
     // persisted setting, load it here and apply it to the UI.
     function loadWidgetSettings() {
-        chrome.storage.local.get(['elo', 'arrowMode', 'arrowColor', 'theme', 'engineMode', 'queueMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled', 'arrowStyle', 'maiaMode'], (result) => {
+        chrome.storage.local.get(['elo', 'arrowMode', 'arrowColor', 'theme', 'engineMode', 'queueMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled', 'arrowStyle', 'maiaMode', 'widgetPos'], (result) => {
             const widget = document.getElementById('titan-widget');
             if (!widget) return;
 
@@ -1044,6 +1057,15 @@
             T.multiPvEnabled = result.multiPvEnabled !== false;
             syncMultiPvUi(T.multiPvEnabled);
 
+            // restore dragged panel position (clamped to viewport)
+            if (result.widgetPos && isFinite(result.widgetPos.left) && isFinite(result.widgetPos.top)) {
+                const maxL = Math.max(4, window.innerWidth - 90);
+                const maxT = Math.max(4, window.innerHeight - 70);
+                widget.style.left = Math.max(4, Math.min(result.widgetPos.left, maxL)) + 'px';
+                widget.style.top = Math.max(4, Math.min(result.widgetPos.top, maxT)) + 'px';
+                widget.style.right = 'auto';
+            }
+
             // restore Maia human-moves mode (default: off)
             T.maiaMode = !!result.maiaMode;
             syncMaiaUi(T.maiaMode);
@@ -1103,7 +1125,10 @@
         const headText = widget.querySelector('#header-status-text');
         if (headText) headText.textContent = connected ? 'LOCAL' : 'OFFLINE';
         const headPill = widget.querySelector('#header-status-pill');
-        if (headPill) headPill.classList.toggle('offline', !connected);
+        if (headPill) {
+            headPill.classList.remove('starting');
+            headPill.classList.toggle('offline', !connected);
+        }
         const pill = widget.querySelector('#engine-active-pill');
         if (pill) {
             pill.textContent = connected ? (T.maiaMode ? 'MAIA ACTIVE' : 'STOCKFISH ACTIVE') : 'ENGINE OFFLINE';
