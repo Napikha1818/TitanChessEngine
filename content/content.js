@@ -118,7 +118,7 @@
         if (D.setReviewBadge) D.setReviewBadge(res.dest, res.badge.tier, res.badge.icon);
         if (W.addReviewEntry) W.addReviewEntry({
             num: res.num, san: res.san, tier: res.badge.tier, icon: res.badge.icon,
-            moverWhite: res.moverWhite, mine
+            moverWhite: res.moverWhite, mine, acc: res.acc, winLoss: res.winLoss
         });
     }
     if (Eng.setReviewHandler) Eng.setReviewHandler(emitReview);
@@ -149,6 +149,8 @@
             // even when the board is flipped to the other color.
             const analysisCtx = B.isAnalysisContext ? B.isAnalysisContext() : false;
             const puzzleCtx = B.isPuzzleContext ? B.isPuzzleContext() : false;
+            T.puzzleCtx = puzzleCtx;
+            T.analysisCtx = analysisCtx;
 
             const isStart = fen.includes('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR');
             const wasNotStart = T.previousFen && !T.previousFen.includes('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR');
@@ -210,6 +212,26 @@
                 } else if (T.queueMode) {
                     Eng.preAnalyze(fen);
                 }
+
+                // puzzle hints never survive a move
+                if (T.hintSquare && D.setHintSquare) D.setHintSquare(null);
+            }
+
+            // Titan Vision: while the opponent is thinking, show the
+            // neural model's most likely human reply (dashed arrow)
+            if (T.visionMode && !isMyTurn && !analysisCtx && !puzzleCtx) {
+                if (T._predFen !== fen) {
+                    T._predFen = fen;
+                    const seq = (T._predSeq = (T._predSeq || 0) + 1);
+                    Eng.predictMove(fen).then(pred => {
+                        if (!pred) return;
+                        if (T._predSeq !== seq || T.currentFen !== fen || !T.visionMode) return;
+                        if (D.setPrediction) D.setPrediction(pred);
+                    });
+                }
+            } else if (T.prediction) {
+                T._predFen = null;
+                if (D.setPrediction) D.setPrediction(null);
             }
 
             // opponent's turn — make sure arrows are cleared
@@ -286,7 +308,7 @@
     // === BOOT ===
     // load saved settings first, then start the engine.
     // engine init is async (fetches WASM, creates blob worker).
-    chrome.storage.local.get(['arrowColor', 'elo', 'arrowMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled', 'arrowStyle', 'maiaMode', 'streamMode', 'maiaModelState'], (r) => {
+    chrome.storage.local.get(['arrowColor', 'elo', 'arrowMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled', 'arrowStyle', 'maiaMode', 'streamMode', 'maiaModelState', 'maiaProfile', 'visionMode'], (r) => {
         if (r.arrowColor) T.arrowColor = r.arrowColor;
         if (r.arrowMode) T.arrowMode = r.arrowMode;
         if (r.elo) T.currentElo = r.elo;
@@ -297,6 +319,8 @@
         if (r.maiaMode !== undefined) T.maiaMode = !!r.maiaMode;
         if (r.streamMode !== undefined) T.streamMode = !!r.streamMode;
         if (r.maiaModelState) T.maiaModelState = r.maiaModelState;
+        if (r.maiaProfile) T.maiaProfile = r.maiaProfile;
+        if (r.visionMode !== undefined) T.visionMode = !!r.visionMode;
         Eng.initEngine();
     });
 

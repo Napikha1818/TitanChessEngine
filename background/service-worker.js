@@ -136,7 +136,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             .then(() => chrome.runtime.sendMessage({
                 target: 'titan-offscreen-engine', kind: 'maia-infer',
                 tabId: sender.tab && sender.tab.id,
-                fen: msg.fen, lastUci: msg.lastUci,
+                fen: msg.fen, lastUci: msg.lastUci, modelUrl: msg.modelUrl || '',
                 eloSelf: msg.eloSelf, eloOppo: msg.eloOppo
             }))
             .then(res => sendResponse(res || { error: 'Maia: no response' }))

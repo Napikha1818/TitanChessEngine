@@ -255,6 +255,79 @@
         return el;
     }
 
+    // Titan Vision prediction arrow: dashed violet — the neural
+    // model's most likely opponent move. Reuses the standard arrow
+    // geometry, then re-styles the line as a dashed ghost.
+    function createPredictionSvg(from, to, orientation) {
+        const svg = createArrowSvg(from, to, orientation, '#a78bfa');
+        if (!svg) return null;
+        const line = svg.querySelector('line');
+        if (line) {
+            line.style.strokeDasharray = '14 10';
+            line.style.animation = 'none';
+            line.setAttribute('stroke-dasharray', '14 10');
+        }
+        const marker = svg.querySelector('marker polygon');
+        if (marker) marker.style.animation = 'none';
+        svg.style.filter = 'drop-shadow(0 0 3px rgba(167,139,250,0.8))';
+        svg.setAttribute('class', 'titan-arrow titan-prediction');
+        return svg;
+    }
+
+    // squares the opponent attacks — Titan Vision threat shading.
+    // computed from the last scanned position (a1-indexed for
+    // MaiaLib via conversion from T.lastPos a8-first layout).
+    let threatCacheKey = null;
+    let threatCacheList = null;
+    function computeThreats() {
+        const M = window.MaiaLib;
+        if (!M || !T.lastPos) return [];
+        const playerWhite = B.getPlayerColor() === 'w';
+        const key = (T.currentFen || '') + '|' + playerWhite;
+        if (threatCacheKey === key) return threatCacheList;
+        const board = new Array(64).fill(null);
+        for (let i = 0; i < 64; i++) {
+            const f = i % 8, rowFromTop = (i / 8) | 0, rankIdx = 7 - rowFromTop;
+            board[f + 8 * rankIdx] = T.lastPos[i];
+        }
+        const enemyWhite = !playerWhite;
+        const list = [];
+        for (let sq = 0; sq < 64; sq++) {
+            if (M.isAttacked(board, sq, enemyWhite)) list.push(sq);
+        }
+        threatCacheKey = key;
+        threatCacheList = list;
+        return list;
+    }
+
+    function createThreatEl(sqIdx, orientation) {
+        const FILES = 'abcdefgh';
+        const sqNameStr = FILES[sqIdx % 8] + (((sqIdx / 8) | 0) + 1);
+        const pos = sqToTransform(sqNameStr, orientation);
+        if (!pos) return null;
+        const el = document.createElement('div');
+        el.className = 'titan-threat';
+        el.style.cssText = 'position:absolute;width:12.5%;height:12.5%;pointer-events:none;' +
+            'background:radial-gradient(circle at 50% 50%, rgba(224,49,49,0.34) 0%, rgba(224,49,49,0.10) 55%, rgba(224,49,49,0) 78%);' +
+            `transform:translate(${pos.xPct}%,${pos.yPct}%);`;
+        return el;
+    }
+
+    // puzzle hint ring (level 1: from-square; level 2: destination)
+    function createHintEl(sq, orientation) {
+        if (!sq) return null;
+        const pos = sqToTransform(sq, orientation);
+        if (!pos) return null;
+        const el = document.createElement('div');
+        el.className = 'titan-hint';
+        el.style.cssText = 'position:absolute;width:12.5%;height:12.5%;pointer-events:none;display:flex;align-items:center;justify-content:center;' +
+            `transform:translate(${pos.xPct}%,${pos.yPct}%);`;
+        const ring = document.createElement('span');
+        ring.className = 'titan-hint-ring';
+        el.appendChild(ring);
+        return el;
+    }
+
     // main render function — clears previous overlays and draws
     // whatever is in T.arrows[]. called from monitor loop.
     function draw(force) {
@@ -267,7 +340,9 @@
             const sig = JSON.stringify([
                 (T.arrows || []).map(a => [a.move, a.color || '', a.pct || '', a.destBadge ? a.destBadge.icon + a.destBadge.tier + a.destBadge.text : '']),
                 T.arrowMode, T.arrowColor, T.arrowStyle, B.getPlayerColor(),
-                !!T.streamMode, T.reviewBadge ? T.reviewBadge.dest + T.reviewBadge.tier + T.reviewBadge.icon : ''
+                !!T.streamMode, T.reviewBadge ? T.reviewBadge.dest + T.reviewBadge.tier + T.reviewBadge.icon : '',
+                T.prediction ? T.prediction.uci : '', !!T.visionMode, T.hintSquare || '',
+                T.visionMode ? (T.currentFen || '') : ''
             ]);
             if (sig === lastDrawSig && container.querySelector('.titan-arrow, .titan-highlight, .titan-review-badge')) {
                 T.forceRedraw = false;
@@ -277,7 +352,7 @@
 
             // clear previous arrows/highlights only — the eval bar
             // lives in the same container and must survive redraws
-            container.querySelectorAll('.titan-arrow, .titan-highlight, .titan-move-badge, .titan-eval-badge, .titan-review-badge').forEach(el => el.remove());
+            container.querySelectorAll('.titan-arrow, .titan-highlight, .titan-move-badge, .titan-eval-badge, .titan-review-badge, .titan-threat, .titan-hint').forEach(el => el.remove());
 
             // stream mode: one clean best-move arrow, no clutter
             const arrowsToDraw = T.streamMode ? (T.arrows || []).slice(0, 1) : (T.arrows || []);
@@ -287,7 +362,16 @@
 
             T.forceRedraw = false;
 
-            if (!arrowsToDraw.length && !T.reviewBadge) { lastDrawSig = sig; updateEvalBar(); return; }
+            if (!arrowsToDraw.length && !T.reviewBadge && !T.prediction &&
+                !T.hintSquare && !T.visionMode) { lastDrawSig = sig; updateEvalBar(); return; }
+
+            // Titan Vision threat shading under everything else
+            if (T.visionMode) {
+                computeThreats().forEach(sqIdx => {
+                    const el = createThreatEl(sqIdx, orientation);
+                    if (el) container.appendChild(el);
+                });
+            }
 
             arrowsToDraw.forEach((a, idx) => {
                 if (!a || !a.move || a.move.length < 4) return;
@@ -315,6 +399,17 @@
 
             const reviewEl = createReviewBadgeEl(orientation);
             if (reviewEl) container.appendChild(reviewEl);
+
+            if (T.prediction && T.prediction.uci && T.prediction.uci.length >= 4) {
+                const predSvg = createPredictionSvg(
+                    T.prediction.uci.substring(0, 2), T.prediction.uci.substring(2, 4), orientation);
+                if (predSvg) container.appendChild(predSvg);
+            }
+
+            if (T.hintSquare) {
+                const hintEl = createHintEl(T.hintSquare, orientation);
+                if (hintEl) container.appendChild(hintEl);
+            }
 
             lastDrawSig = sig;
             updateEvalBar();
@@ -346,6 +441,19 @@
         if (overlayContainer) {
             overlayContainer.querySelectorAll('.titan-review-badge').forEach(el => el.remove());
         }
+    }
+
+    // Titan Vision prediction + puzzle hint lifecycle
+    function setPrediction(pred) {
+        T.prediction = pred && pred.uci ? pred : null;
+        lastDrawSig = null;
+        draw(true);
+    }
+
+    function setHintSquare(sq) {
+        T.hintSquare = sq || null;
+        lastDrawSig = null;
+        draw(true);
     }
 
     // slim vertical eval bar pinned to the board's left edge.
@@ -392,5 +500,5 @@
         // actual init happens on first draw() call via ensureOverlay()
     }
 
-    window.TitanDraw = { draw, clearArrows, initCanvas, updateEvalBar, setReviewBadge, clearReviewBadge };
+    window.TitanDraw = { draw, clearArrows, initCanvas, updateEvalBar, setReviewBadge, clearReviewBadge, setPrediction, setHintSquare };
 })();

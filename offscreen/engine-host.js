@@ -230,7 +230,7 @@ function maiaInfer(msg) {
                 if (maia.pending.delete(id)) resolve({ type: 'error', message: 'Maia inference timeout' });
             }, 30000);
             worker.postMessage({
-                type: 'infer', id, board: enc.planes,
+                type: 'infer', id, board: enc.planes, modelUrl: msg.modelUrl || '',
                 eloSelf: Number.isInteger(msg.eloSelf) ? msg.eloSelf : 5,
                 eloOppo: Number.isInteger(msg.eloOppo) ? msg.eloOppo : 5
             });

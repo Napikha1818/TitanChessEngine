@@ -23,8 +23,9 @@ Titan Chess is a browser extension that overlays move suggestions on chess.com a
 - **Arrow & Highlight Modes** — Visual move suggestions via DOM injection (works on desktop and mobile)
 - **Top 3 Moves** — MultiPV candidate arrows (blue/amber/red) with percentage shares and a live top-moves list in the widget
 - **Chess.com-style Badges (Classification V2)** — `★` Best stars the engine's top move in any position; `!!` Brilliant only for a sound piece sacrifice (minor piece or better, not already won without it); `!` Great for critical only-good-moves; human (Maia) picks graded by expected points lost: `✓` Excellent/Good, `?!` Inaccuracy, `?` Mistake, `??` Blunder
-- **Maia · Human Moves (Maia-2 neural model)** — optional human-style mode powered by the REAL [Maia-2](https://github.com/CSSLab/maia2) neural network (ONNX Runtime Web, runs locally in an offscreen worker): predicts the move a human at your ELO rating would actually play, with real probabilities per move. One-time 42 MB model download (cached in the browser; download from the widget or popup). Until the model is ready — or if it fails — a heuristic humanizer (human-prior re-ranking of a shallow search) covers seamlessly. The ELO slider sets the model rating bucket (under-1100 … 2000+); higher ratings sample closer to the model's top choice
-- **Live Review Badges** — every move you (or your opponent) play is graded the instant it lands, using the same chess.com Classification V2 expected-points tiers: a chip (`★`/`!!`/`!`/`✓`/`?!`/`?`/`??`) appears on the destination square and the move is appended to the widget's Live Review list in SAN notation. Graded from the analysis snapshot of the position it was played in — zero extra engine searches in the common case
+- **Maia · Human Moves — 4 neural profiles (0% Stockfish picking)** — the suggested move comes purely from the REAL [Maia-2](https://github.com/CSSLab/maia2) neural network (ONNX Runtime Web, locally in an offscreen worker); Stockfish only grades/badges. Pick a personality in the ENGINE tab: **AUGUSHTERA V5** (rapid, follows your ELO slider, master's instinct — model's top choice), **AETERNA V4** (blitz, follows slider, balanced club play), **MASRURI** (rapid, fixed casual bucket, relaxed sampling), **WITTY ALIEN** (blitz, low bucket, high chaos — wonderfully unpredictable). One-time 42 MB download per model export (cached in-browser, progress in widget/popup); a heuristic humanizer covers seamlessly until ready
+- **Live Game Review + real-time accuracy** — every move you (or your opponent) play is graded the instant it lands, using the same chess.com Classification V2 expected-points tiers: a chip (`★`/`!!`/`!`/`✓`/`?!`/`?`/`??`) appears on the destination square, the move is appended to the widget's Live Review list in SAN with its per-move accuracy %, and the header shows your running accuracy (Lichess-style curve on win-% lost). Graded from the analysis snapshot of the position it was played in — zero extra engine searches in the common case
+- **Titan Vision · Predict** — optional overlay intelligence: squares your opponent attacks are shaded red, and the active neural profile's most likely human reply is drawn as a dashed violet arrow while the opponent is thinking
 - **Stream Mode** — one tap (header ◉ button or popup) collapses the widget to a clean slim bar (classification + top move only) and shows a single best-move arrow: a distraction-free overlay for streamers
 - **4 Arrow Styles** — Classic, Center Tip, Tactical Spear, Hollow Rail; top-3 arrows use the cyan/gold/red reference palette
 - **Engine Presets + ELO Slider** — one-tap strength presets (Bronze/Gold/IM/Stockfish) and a click-to-set ELO range bar
@@ -49,6 +50,10 @@ Titan Chess is a browser extension that overlays move suggestions on chess.com a
 4. Click **Load unpacked**
 5. Select the project folder
 6. Navigate to [chess.com](https://chess.com) or [lichess.org](https://lichess.org) and start a game
+
+## Android App (PWA)
+
+`app/` is a standalone web version of the same brain (no build step, no server): open `app/index.html` from any static host, or add it to the Android home screen ("Install app") — it runs fullscreen as a PWA. You play against the four neural profiles (AUGUSHTERA V5, AETERNA V4, MASRURI, WITTY ALIEN) with live human-move grading, evaluation bar, hints, and a clean Stream view. The model downloads once (42 MB, cached by the browser); until then a clearly-labeled demo bot keeps the board playable. To ship a true APK later, wrap this folder with Capacitor or an Android Trusted Web Activity — no code changes needed.
 
 ## Project Structure
 
@@ -77,6 +82,12 @@ Titan Chess is a browser extension that overlays move suggestions on chess.com a
 ├── offscreen/
 │   ├── engine-host.html       # Offscreen document: Stockfish + Maia-2 host for strict-CSP pages
 │   └── engine-host.js         # Per-tab engine workers + Maia encoding/inference relay
+├── app/
+│   ├── index.html             # Android/web app (PWA) entry
+│   ├── app.js                 # Play vs neural profiles, live grading, eval bar
+│   ├── app.css                # Mobile-first board + stream view styles
+│   ├── manifest.webmanifest   # PWA manifest (installable on Android)
+│   └── icon.svg               # App icon
 ├── popup/
 │   ├── popup.html             # Extension popup page
 │   ├── popup.js               # Popup logic

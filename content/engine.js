@@ -859,10 +859,15 @@
             playerWhite: moverWhite, pos: snapPrev.pos
         });
         if (!badge) return null;
+        // accuracy: Lichess-style curve on win-percentage points lost
+        // 100 = perfect move, decaying as the position slips away
+        const winLoss = Math.max(0, lossEP * 100);
+        const acc = Math.max(0, Math.min(100, Math.round(
+            103.1668 * Math.exp(-0.04354 * winLoss) - 3.1668)));
         return {
             uci, dest: uci.substring(2, 4), badge,
             san: toSan(uci, snapPrev.fen),
-            moverWhite,
+            moverWhite, acc, winLoss: Math.round(winLoss * 10) / 10,
             num: parseInt((snapPrev.fen.split(' ')[5] || '1'), 10) || 1
         };
     }
@@ -911,8 +916,55 @@
         'https://raw.githubusercontent.com/NabilK97/ChessApp/main/public/maia/maia2-rapid.onnx',
         'https://dxg7.github.io/maia-chess-models/maia2_blitz.fp16.onnx'
     ];
-    let maiaReady = (T.maiaModelState === 'ready');
-    let maiaLoadPromise = null;
+    const MAIA_MODEL_URL = {
+        rapid: MAIA_MODEL_URLS[0],
+        blitz: MAIA_MODEL_URLS[1]
+    };
+
+    // --- human-move neural profiles -----------------------------------
+    // Four named Maia-2 personalities — 0% Stockfish in picking the
+    // suggested move (Stockfish still grades/badges and can fill
+    // secondary arrows). Each profile chooses a model export
+    // (rapid/blitz), a rating-bucket policy, and a sampling shape:
+    //   bucket: 'elo' = follow the ELO slider, number = fixed bucket
+    //   sharp:  sampling exponent (higher = closer to argmax);
+    //           >= 3 plays the model's top choice ("master instinct")
+    //   epsilon: chaos factor — chance to sample from the wider tail
+    //   topN:   candidate pool the weighted draw picks from
+    const HUMAN_PROFILES = {
+        augushtera: {
+            label: 'AUGUSHTERA V5', tag: 'Master instinct',
+            model: 'rapid', bucket: 'elo', sharp: 3, epsilon: 0, topN: 3
+        },
+        aeterna: {
+            label: 'AETERNA V4', tag: 'Club classic',
+            model: 'blitz', bucket: 'elo', sharp: 1.5, epsilon: 0.05, topN: 5
+        },
+        masruri: {
+            label: 'MASRURI', tag: 'Relaxed casual',
+            model: 'rapid', bucket: 4, sharp: 0.7, epsilon: 0.12, topN: 6
+        },
+        witty: {
+            label: 'WITTY ALIEN', tag: 'Alien unpredictability',
+            model: 'blitz', bucket: 2, sharp: 0.5, epsilon: 0.3, topN: 8
+        }
+    };
+
+    function activeProfile() {
+        return HUMAN_PROFILES[T.maiaProfile] || HUMAN_PROFILES.augushtera;
+    }
+
+    function profileBucket() {
+        const p = activeProfile();
+        if (typeof p.bucket === 'number') return p.bucket;
+        const M = window.MaiaLib;
+        return M ? M.eloCategory(T.currentElo) : 5;
+    }
+
+    const maiaReadyModels = {}; // 'rapid'|'blitz' -> bool (per-model session loaded)
+    if (T.maiaModelState === 'ready') maiaReadyModels.rapid = true;
+    let maiaReady = !!maiaReadyModels[activeProfile().model];
+    const maiaLoadPromises = {};
 
     function maiaStorageSet(obj) {
         try {
@@ -940,34 +992,49 @@
     }
 
     // download (once — Cache-API cached inside the offscreen
-    // worker) and load the Maia-2 weights. safe to call repeatedly;
-    // resolves true when the neural model can suggest moves.
-    function ensureMaiaModel() {
-        if (maiaReady) return Promise.resolve(true);
-        if (maiaLoadPromise) return maiaLoadPromise;
+    // worker) and load one Maia-2 model export ('rapid'|'blitz',
+    // default: the active profile's). safe to call repeatedly;
+    // resolves true when that session can suggest moves.
+    function ensureMaiaModel(modelKey) {
+        const key = MAIA_MODEL_URL[modelKey] ? modelKey : activeProfile().model;
+        if (maiaReadyModels[key]) {
+            if (key === activeProfile().model) maiaReady = true;
+            return Promise.resolve(true);
+        }
+        if (maiaLoadPromises[key]) return maiaLoadPromises[key];
         if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage) {
             return Promise.resolve(false);
         }
-        setMaiaState('downloading');
-        maiaLoadPromise = chrome.runtime.sendMessage({ type: 'TITAN_MAIA_LOAD', urls: MAIA_MODEL_URLS })
+        if (key === activeProfile().model) setMaiaState('downloading');
+        maiaLoadPromises[key] = chrome.runtime.sendMessage({ type: 'TITAN_MAIA_LOAD', urls: [MAIA_MODEL_URL[key]] })
             .then(res => {
                 const ok = !!(res && res.ok);
-                maiaReady = ok;
-                setMaiaState(ok ? 'ready' : 'error');
+                maiaReadyModels[key] = ok;
+                if (key === activeProfile().model) {
+                    maiaReady = ok;
+                    setMaiaState(ok ? 'ready' : 'error');
+                }
                 return ok;
             })
-            .catch(() => { setMaiaState('error'); return false; })
-            .finally(() => { maiaLoadPromise = null; });
-        return maiaLoadPromise;
+            .catch(() => {
+                maiaReadyModels[key] = false;
+                if (key === activeProfile().model) setMaiaState('error');
+                return false;
+            })
+            .finally(() => { maiaLoadPromises[key] = null; });
+        return maiaLoadPromises[key];
     }
 
     // human move distribution for a position from the neural model:
     // { moves: [{uci, p}], value, mirrored } — or null on timeout /
     // failure (callers fall back to the heuristic humanizer below).
-    function maiaSuggest(fen) {
-        if (!maiaReady || !fen) return Promise.resolve(null);
+    function maiaSuggest(fen, opts) {
+        const o = opts || {};
+        const key = MAIA_MODEL_URL[o.model] ? o.model : activeProfile().model;
+        if (!fen || !maiaReadyModels[key]) return Promise.resolve(null);
         const M = window.MaiaLib;
-        const bucket = M ? M.eloCategory(T.currentElo) : 5;
+        const bucket = (typeof o.eloSelf === 'number') ? o.eloSelf
+            : (M ? M.eloCategory(T.currentElo) : 5);
         let timer = null;
         const timeout = new Promise(resolve => {
             timer = setTimeout(() => resolve(null), 8000);
@@ -975,9 +1042,9 @@
         let request;
         try {
             request = chrome.runtime.sendMessage({
-                type: 'TITAN_MAIA_INFER', fen,
+                type: 'TITAN_MAIA_INFER', fen, modelUrl: MAIA_MODEL_URL[key],
                 lastUci: T.lastMoveUci || '',
-                eloSelf: bucket, eloOppo: bucket
+                eloSelf: bucket, eloOppo: (typeof o.eloOppo === 'number') ? o.eloOppo : bucket
             }).then(res => {
                 clearTimeout(timer);
                 return (res && res.moves && res.moves.length) ? res : null;
@@ -989,16 +1056,49 @@
         return Promise.race([request, timeout]);
     }
 
-    // sample one human move from the Maia distribution. the rating
-    // slider sharpens it: casual levels roll the weighted dice,
-    // master level mostly takes the model's top choice.
-    function sampleMaiaMove(moves) {
+    // Titan Vision prediction: the neural model's most likely human
+    // move for the side to move (usually the opponent) — the dashed
+    // violet "what will they play" arrow. Argmax read, not sampled.
+    function predictMove(fen) {
+        const p = activeProfile();
+        ensureMaiaModel(p.model); // background kick; null until ready
+        if (!fen || !maiaReadyModels[p.model]) return Promise.resolve(null);
+        const b = profileBucket();
+        return maiaSuggest(fen, { model: p.model, eloSelf: b, eloOppo: b })
+            .then(res => {
+                if (!res || !res.moves || !res.moves.length) return null;
+                const top = res.moves[0];
+                return { uci: top.uci.substring(0, 4), p: top.p, san: toSan(top.uci, fen) };
+            });
+    }
+
+    // sample one human move from the Maia distribution through the
+    // active profile's personality: sharp profiles take the model's
+    // top choice, loose ones roll the weighted dice, and every
+    // profile has its chaos epsilon for alien/casual surprises.
+    // without an explicit profile argument the ACTIVE profile (or
+    // the ELO slider for legacy calls) shapes the draw.
+    function sampleMaiaMove(moves, profile) {
         if (!moves || !moves.length) return null;
-        const elo = parseInt(T.currentElo, 10) || 1500;
-        const top = moves.slice(0, 5);
-        if (elo >= 2200) return top[0];
-        const sharp = elo >= 1900 ? 2 : 1;
-        const weights = top.map(m => Math.pow(Math.max(0.0001, m.p), sharp));
+        let p = profile;
+        if (!p) {
+            p = activeProfile();
+            // legacy slider behaviour when the plain Maia toggle is
+            // used without an explicit profile pick yet
+            if (!T.maiaProfileExplicit) {
+                const elo = parseInt(T.currentElo, 10) || 1500;
+                if (elo >= 2200) return moves[0];
+                p = { sharp: elo >= 1900 ? 2 : 1, epsilon: 0, topN: 5 };
+            }
+        }
+        if (p.sharp >= 3) return moves[0]; // master instinct: argmax
+        const top = moves.slice(0, p.topN || 5);
+        if (!top.length) return moves[0];
+        if (p.epsilon && Math.random() < p.epsilon) {
+            const pool = moves.slice(0, Math.min(10, moves.length));
+            return pool[(Math.random() * pool.length) | 0];
+        }
+        const weights = top.map(m => Math.pow(Math.max(0.0001, m.p), p.sharp || 1));
         const sum = weights.reduce((a, b) => a + b, 0) || 1;
         let r = Math.random() * sum;
         for (let i = 0; i < top.length; i++) {
@@ -1209,15 +1309,19 @@
         if (!T.maiaMode) return;
         const fenAtCall = T.currentFen;
         if (!fenAtCall) return;
-        ensureMaiaModel(); // background download kick (no-op once ready)
-        if (!maiaReady) return;
-        maiaSuggest(fenAtCall).then(res => {
+        const profile = activeProfile();
+        ensureMaiaModel(profile.model); // background download kick (no-op once ready)
+        if (!maiaReadyModels[profile.model]) return;
+        maiaSuggest(fenAtCall, { model: profile.model, eloSelf: profileBucket(), eloOppo: profileBucket() }).then(res => {
             if (!res || !res.moves || !res.moves.length) return;
             if (!T.maiaMode) return;
             if (fenKeyOf(T.currentFen) !== fenKeyOf(fenAtCall)) return;
-            const pick = sampleMaiaMove(res.moves);
+            const pick = sampleMaiaMove(res.moves, profile);
             if (!pick) return;
-            T._maiaPick = { uci: pick.uci.substring(0, 4), pct: pick.p, fenKey: fenKeyOf(fenAtCall) };
+            T._maiaPick = {
+                uci: pick.uci.substring(0, 4), pct: pick.p,
+                fenKey: fenKeyOf(fenAtCall), profile: profile.label
+            };
             const list = buildMoveList(pick.uci);
             list.forEach(a => { a.san = a.san || toSan(a.move, T.currentFen); });
             T.pendingArrows = [...list];
@@ -1275,6 +1379,7 @@
         initEngine, setElo, analyze, showMove, applyCombatConfig, preAnalyze, setPlayStyle,
         classifyPlayedMove, setReviewHandler, ensureMaiaModel, maiaSuggest,
         sampleMaiaMove, toSan, MAIA_MODEL_URLS,
+        HUMAN_PROFILES, activeProfile, profileBucket, predictMove,
         get maiaReady() { return maiaReady; }
     };
 })();

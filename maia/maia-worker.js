@@ -28,7 +28,10 @@ if (typeof ort !== 'undefined') {
     ort.env.wasm.numThreads = 1;
 }
 
-let session = null;
+// one session per model URL: the four human profiles use two
+// exports (rapid/blitz), both stay resident once downloaded
+const sessions = {};
+let lastSession = null;
 const CACHE_NAME = 'titan-maia-v1';
 
 async function fetchModel(url) {
@@ -75,19 +78,26 @@ self.onmessage = async (e) => {
     if (msg.type === 'load') {
         try {
             if (typeof ort === 'undefined') throw new Error('ONNX Runtime unavailable');
+            if (sessions[msg.url]) {
+                self.postMessage({ type: 'ready', url: msg.url });
+                return;
+            }
             const bytes = await fetchModel(msg.url);
-            session = await ort.InferenceSession.create(bytes, {
+            const session = await ort.InferenceSession.create(bytes, {
                 executionProviders: ['wasm'],
                 graphOptimizationLevel: 'all'
             });
-            self.postMessage({ type: 'ready' });
+            sessions[msg.url] = session;
+            lastSession = session;
+            self.postMessage({ type: 'ready', url: msg.url });
         } catch (err) {
-            self.postMessage({ type: 'error', message: String(err && err.message || err) });
+            self.postMessage({ type: 'error', url: msg.url, message: String(err && err.message || err) });
         }
         return;
     }
     if (msg.type === 'infer') {
         try {
+            const session = sessions[msg.modelUrl] || lastSession;
             if (!session) throw new Error('Maia model not loaded');
             const ins = session.inputNames, outs = session.outputNames;
             const boardsName = pickName(ins, /board/i, 0);

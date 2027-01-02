@@ -212,9 +212,16 @@
         icon.textContent = entry.icon || '';
         row.appendChild(num);
         row.appendChild(san);
+        if (typeof entry.acc === 'number') {
+            const accEl = document.createElement('span');
+            accEl.className = 'review-acc';
+            accEl.textContent = entry.acc + '%';
+            row.appendChild(accEl);
+        }
         row.appendChild(icon);
         list.appendChild(row);
         list.scrollTop = list.scrollHeight;
+        updateAccuracyDisplay();
     }
 
     function clearReview() {
@@ -228,6 +235,120 @@
         empty.className = 'review-empty';
         empty.textContent = 'Play a move — its grade appears here instantly';
         list.appendChild(empty);
+        updateAccuracyDisplay();
+    }
+
+    // --- human-move neural profiles (0% Stockfish picking) -------
+    // selecting a profile enables Maia mode with that personality:
+    // model export, rating bucket, and sampling shape all follow
+    // the profile (see engine.js HUMAN_PROFILES).
+    function profileList() {
+        if (Eng && Eng.HUMAN_PROFILES) {
+            return Object.keys(Eng.HUMAN_PROFILES).map(id => Object.assign({ id }, Eng.HUMAN_PROFILES[id]));
+        }
+        return [
+            { id: 'augushtera', label: 'AUGUSHTERA V5', tag: 'Master instinct' },
+            { id: 'aeterna', label: 'AETERNA V4', tag: 'Club classic' },
+            { id: 'masruri', label: 'MASRURI', tag: 'Relaxed casual' },
+            { id: 'witty', label: 'WITTY ALIEN', tag: 'Alien unpredictability' }
+        ];
+    }
+
+    function setMaiaProfile(id) {
+        const profiles = (Eng && Eng.HUMAN_PROFILES) || {};
+        if (!profiles[id]) return;
+        T.maiaProfile = id;
+        T.maiaProfileExplicit = true;
+        T.maiaMode = true;
+        chrome.storage.local.set({ maiaProfile: id, maiaMode: true });
+        syncMaiaUi(true);
+        syncProfileUi();
+        syncMaiaStatus();
+        T.candidates = [];
+        T.currentFen = ''; // force re-analysis under the new brain
+        if (Eng.ensureMaiaModel) Eng.ensureMaiaModel(profiles[id].model);
+        updateMoveDisplay();
+        showStatusNotification(profiles[id].label + ' · PURE NEURAL');
+    }
+
+    function syncProfileUi() {
+        const widget = document.getElementById('titan-widget');
+        if (!widget) return;
+        const profiles = (Eng && Eng.HUMAN_PROFILES) || {};
+        widget.querySelectorAll('.profile-card').forEach(c => {
+            c.classList.toggle('active', c.dataset.profile === T.maiaProfile);
+        });
+        const p = profiles[T.maiaProfile];
+        if (p && T.maiaMode) {
+            const title = widget.querySelector('.engine-local-title');
+            if (title) title.textContent = 'MAIA HUMAN';
+            const sub = widget.querySelector('.engine-local-sub');
+            if (sub) sub.textContent = p.label + ' · 0% STOCKFISH';
+        }
+    }
+
+    // Titan Vision: opponent threat shading + predicted reply
+    function setVisionEnabled(enabled) {
+        T.visionMode = !!enabled;
+        chrome.storage.local.set({ visionMode: T.visionMode });
+        syncVisionUi(T.visionMode);
+        if (!T.visionMode && D.setPrediction) D.setPrediction(null);
+        if (D.draw) D.draw(true);
+    }
+
+    function syncVisionUi(enabled) {
+        const widget = document.getElementById('titan-widget');
+        if (!widget) return;
+        const btn = widget.querySelector('#vision-toggle');
+        if (btn) {
+            btn.classList.toggle('active', !!enabled);
+            const st = btn.querySelector('.vision-toggle-state');
+            if (st) st.textContent = enabled ? 'ON' : 'OFF';
+        }
+    }
+
+    // puzzle hints cycle: 1 = piece square, 2 = destination square,
+    // 3 = the arrow pulses (full hint), then back to nothing
+    let hintLevel = 0;
+    function cyclePuzzleHint() {
+        const a = (T.arrows && T.arrows[0]) || (T.pendingArrows && T.pendingArrows[0]);
+        hintLevel = (hintLevel + 1) % 4;
+        if (!a || !a.move) {
+            if (D.setHintSquare) D.setHintSquare(null);
+            if (hintLevel) showStatusNotification('HINT: WAIT FOR ANALYSIS…');
+            return;
+        }
+        if (hintLevel === 1) {
+            if (D.setHintSquare) D.setHintSquare(a.move.substring(0, 2));
+            showStatusNotification('HINT: PIECE SQUARE');
+        } else if (hintLevel === 2) {
+            if (D.setHintSquare) D.setHintSquare(a.move.substring(2, 4));
+            showStatusNotification('HINT: DESTINATION');
+        } else if (hintLevel === 3) {
+            if (D.setHintSquare) D.setHintSquare(null);
+            if (D.draw) D.draw(true);
+            showStatusNotification('HINT: ' + (a.san || a.move));
+        } else {
+            if (D.setHintSquare) D.setHintSquare(null);
+        }
+    }
+
+    function resetPuzzleHint() {
+        hintLevel = 0;
+        if (D.setHintSquare) D.setHintSquare(null);
+    }
+
+    // running accuracy readout over YOUR reviewed moves
+    function updateAccuracyDisplay() {
+        const widget = document.getElementById('titan-widget');
+        if (!widget) return;
+        const el = widget.querySelector('#review-accuracy');
+        if (!el) return;
+        const mine = (T.reviewEntries || []).filter(e => e.mine && typeof e.acc === 'number');
+        if (!mine.length) { el.textContent = 'ACC —'; return; }
+        const avg = Math.round(mine.reduce((s, e) => s + e.acc, 0) / mine.length);
+        el.textContent = 'ACC ' + avg + '%';
+        el.className = 'review-accuracy ' + (avg >= 85 ? 'acc-good' : avg >= 65 ? 'acc-mid' : 'acc-low');
     }
 
     // single entry point for toggling the eval bar: state, storage,
@@ -424,6 +545,13 @@
                     h('button', { cls: 'advanced-btn', id: 'advanced-btn', text: 'ADVANCED' })
                 ])
             ]),
+            h('div', { cls: 'section-label', style: 'margin:8px 10px 0;', text: 'HUMAN MODEL · 0% STOCKFISH' }),
+            h('div', { cls: 'profile-grid' }, profileList().map(p =>
+                h('button', { cls: 'profile-card' + (p.id === 'augushtera' ? ' active' : ''), id: 'profile-' + p.id, attrs: { type: 'button', 'data-profile': p.id, title: p.tag } }, [
+                    h('span', { cls: 'profile-name', text: p.label }),
+                    h('span', { cls: 'profile-tag', text: p.tag })
+                ])
+            )),
             h('button', { cls: 'maia-toggle', id: 'maia-toggle', attrs: { type: 'button', title: 'Suggest the move a human at your rating would play — powered by the real Maia-2 neural network (42 MB one-time download; heuristic fallback until ready)' } }, [
                 h('span', { cls: 'maia-toggle-icon', text: '♞' }),
                 h('span', { cls: 'maia-toggle-label', text: 'MAIA · HUMAN MOVES' }),
@@ -432,6 +560,11 @@
             h('div', { cls: 'maia-model-row' }, [
                 h('span', { cls: 'maia-model-status', id: 'maia-model-status', text: 'Maia-2 neural model: not downloaded (42 MB, once)' }),
                 h('button', { cls: 'maia-download-btn', id: 'maia-download-btn', attrs: { type: 'button' }, text: 'DOWNLOAD · 42 MB' })
+            ]),
+            h('button', { cls: 'vision-toggle', id: 'vision-toggle', attrs: { type: 'button', title: 'Titan Vision: shade the squares your opponent attacks and predict their most likely human move (dashed violet arrow), powered by the active neural profile' } }, [
+                h('span', { cls: 'vision-toggle-icon', text: '◎' }),
+                h('span', { cls: 'vision-toggle-label', text: 'TITAN VISION · PREDICT + THREATS' }),
+                h('span', { cls: 'vision-toggle-state', text: 'OFF' })
             ]),
             h('div', { cls: 'widget-actions' }, [
                 h('div', { cls: 'action-btn hide', id: 'hide-btn', text: 'HIDE' }),
@@ -448,7 +581,8 @@
             ]),
             h('div', { cls: 'move-class' }, [
                 h('span', { cls: 'move-class-badge bd-neutral', id: 'move-class-icon', text: '—' }),
-                h('span', { cls: 'move-class-text', id: 'move-class-text', text: 'No suggestion yet' })
+                h('span', { cls: 'move-class-text', id: 'move-class-text', text: 'No suggestion yet' }),
+                h('button', { cls: 'puzzle-hint-btn', id: 'puzzle-hint-btn', attrs: { type: 'button', title: 'Puzzle hint: piece square → destination → full move' }, text: 'HINT' })
             ]),
             h('div', { cls: 'top-moves' }, [
                 h('div', { cls: 'section-label', text: 'TOP MOVES' }),
@@ -464,7 +598,10 @@
                 ]))
             ]),
             h('div', { cls: 'review-section' }, [
-                h('div', { cls: 'section-label', text: 'LIVE REVIEW' }),
+                h('div', { cls: 'review-head' }, [
+                    h('div', { cls: 'section-label', text: 'LIVE REVIEW' }),
+                    h('span', { cls: 'review-accuracy', id: 'review-accuracy', text: 'ACC —' })
+                ]),
                 h('div', { cls: 'review-list', id: 'review-list' }, [
                     h('div', { cls: 'review-empty', text: 'Play a move — its grade appears here instantly' })
                 ])
@@ -509,7 +646,7 @@
                     infoRow('VERSION', [
                         h('span', { cls: 'info-version-badge' }, [
                             h('span', { cls: 'info-version-dot' }),
-                            'v1.4'
+                            'v1.5'
                         ])
                     ])
                 ]),
@@ -1093,6 +1230,27 @@
             showStatusNotification(on ? 'STREAM MODE: ON' : 'STREAM MODE: OFF');
         });
 
+        // human neural profile cards (ENGINE tab)
+        widget.querySelectorAll('.profile-card').forEach(card => {
+            card.addEventListener('click', function () {
+                setMaiaProfile(this.dataset.profile);
+            });
+        });
+
+        // Titan Vision toggle (ENGINE tab)
+        const visionBtn = widget.querySelector('#vision-toggle');
+        if (visionBtn) visionBtn.addEventListener('click', function () {
+            const on = !T.visionMode;
+            setVisionEnabled(on);
+            showStatusNotification(on ? 'TITAN VISION: ON' : 'TITAN VISION: OFF');
+        });
+
+        // puzzle hint button (visible in puzzle context)
+        const hintBtn = widget.querySelector('#puzzle-hint-btn');
+        if (hintBtn) hintBtn.addEventListener('click', function () {
+            cyclePuzzleHint();
+        });
+
         // play style cards (STYLE tab) — applied to the engine as a
         // Contempt value via Eng.setPlayStyle(), persisted for next load.
         widget.querySelectorAll('.play-style-card').forEach(card => {
@@ -1112,7 +1270,7 @@
     // runs once after widget creation. if you add a new
     // persisted setting, load it here and apply it to the UI.
     function loadWidgetSettings() {
-        chrome.storage.local.get(['elo', 'arrowMode', 'arrowColor', 'theme', 'engineMode', 'queueMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled', 'arrowStyle', 'maiaMode', 'streamMode', 'maiaModelState', 'widgetPos'], (result) => {
+        chrome.storage.local.get(['elo', 'arrowMode', 'arrowColor', 'theme', 'engineMode', 'queueMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled', 'arrowStyle', 'maiaMode', 'streamMode', 'maiaModelState', 'maiaProfile', 'visionMode', 'widgetPos'], (result) => {
             const widget = document.getElementById('titan-widget');
             if (!widget) return;
 
@@ -1191,6 +1349,10 @@
             syncMaiaUi(T.maiaMode);
             if (result.maiaModelState) T.maiaModelState = result.maiaModelState;
             syncMaiaStatus();
+            if (result.maiaProfile) { T.maiaProfile = result.maiaProfile; T.maiaProfileExplicit = true; }
+            syncProfileUi();
+            if (result.visionMode !== undefined) T.visionMode = !!result.visionMode;
+            syncVisionUi(T.visionMode);
 
             // restore stream mode (default: off)
             if (result.streamMode !== undefined) T.streamMode = !!result.streamMode;
@@ -1375,6 +1537,8 @@
     function updateMoveDisplay() {
         const widget = document.getElementById('titan-widget');
         if (!widget) return;
+        const hintBtn = widget.querySelector('#puzzle-hint-btn');
+        if (hintBtn) hintBtn.style.display = T.puzzleCtx ? '' : 'none';
         const rows = widget.querySelectorAll('.top-move-row');
         const arrows = T.arrows || [];
         rows.forEach((row, i) => {
@@ -1409,6 +1573,8 @@
         createFloatingWidget, updateStatus, showStatusNotification,
         updateInfoDisplay, updateQueueDisplay, updateEvalDisplay, syncEvalUi, updateMoveDisplay,
         syncMaiaUi, setMaiaEnabled, setAnalyzing,
-        syncMaiaStatus, setStreamEnabled, syncStreamUi, addReviewEntry, clearReview
+        syncMaiaStatus, setStreamEnabled, syncStreamUi, addReviewEntry, clearReview,
+        setMaiaProfile, syncProfileUi, setVisionEnabled, syncVisionUi,
+        cyclePuzzleHint, resetPuzzleHint, updateAccuracyDisplay
     };
 })();

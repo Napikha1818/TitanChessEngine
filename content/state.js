@@ -56,6 +56,17 @@ window.TitanState = {
     // fallback while the model downloads or if it fails to load
     maiaMode: false,
 
+    // active human-move neural profile (persisted) — one of the
+    // four named Maia-2 personalities in engine.js HUMAN_PROFILES:
+    // 'augushtera' | 'aeterna' | 'masruri' | 'witty'. Selecting a
+    // profile implies maiaMode on, 0% Stockfish in move picking.
+    maiaProfile: 'augushtera',
+
+    // Titan Vision (persisted): opponent threat shading on the
+    // board + neural prediction of the opponent's next human move
+    visionMode: false,
+    prediction: null,      // { uci, p, san } predicted opponent move
+
     // Maia-2 model download state: 'idle' | 'downloading' | 'ready'
     // | 'error' (+ percent while downloading). persisted so the
     // popup can show whether the 42MB model is already cached.

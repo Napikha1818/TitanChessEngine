@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Titan Chess",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Chess analysis with local Stockfish engine for chess.com and lichess - all features unlocked",
   "permissions": [
     "storage",
