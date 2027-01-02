@@ -1,7 +1,7 @@
 Titan Chess — Maia-2 human move model integration
 ====================================================
 
-Model weights (downloaded once at runtime, cached in the browser):
+Model weights (bundled in maia/models/, works fully offline):
   Maia-2 rapid ONNX export of the CSSLab Maia-2 weights.
   Maia-2 is published by the Computational Social Science Lab
   (University of Toronto) et al. under the MIT License:

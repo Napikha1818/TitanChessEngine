@@ -157,13 +157,13 @@
         if (st) {
             st.textContent =
                 state === 'ready' ? 'Maia-2 neural model ready · human moves by AI'
-                : state === 'downloading' ? ('Downloading Maia-2… ' + (T.maiaModelPct || 0) + '%')
-                : state === 'error' ? 'Maia-2 download failed — retry'
-                : 'Maia-2 neural model: not downloaded (42 MB, once)';
+                : state === 'downloading' ? ('Loading Maia-2 (bundled)… ' + (T.maiaModelPct || 0) + '%')
+                : state === 'error' ? 'Maia-2 failed to load — retry'
+                : 'Maia-2 bundled in extension · no download needed';
         }
         if (btn) {
             btn.style.display = state === 'ready' ? 'none' : '';
-            btn.textContent = state === 'downloading' ? 'DOWNLOADING…' : 'DOWNLOAD · 42 MB';
+            btn.textContent = state === 'downloading' ? 'LOADING…' : 'LOAD MODEL';
             btn.disabled = state === 'downloading';
         }
     }
@@ -552,14 +552,14 @@
                     h('span', { cls: 'profile-tag', text: p.tag })
                 ])
             )),
-            h('button', { cls: 'maia-toggle', id: 'maia-toggle', attrs: { type: 'button', title: 'Suggest the move a human at your rating would play — powered by the real Maia-2 neural network (42 MB one-time download; heuristic fallback until ready)' } }, [
+            h('button', { cls: 'maia-toggle', id: 'maia-toggle', attrs: { type: 'button', title: 'Suggest the move a human at your rating would play — powered by the real Maia-2 neural network, bundled in the extension (works offline; heuristic fallback until loaded)' } }, [
                 h('span', { cls: 'maia-toggle-icon', text: '♞' }),
                 h('span', { cls: 'maia-toggle-label', text: 'MAIA · HUMAN MOVES' }),
                 h('span', { cls: 'maia-toggle-state', id: 'maia-toggle-state', text: 'OFF' })
             ]),
             h('div', { cls: 'maia-model-row' }, [
-                h('span', { cls: 'maia-model-status', id: 'maia-model-status', text: 'Maia-2 neural model: not downloaded (42 MB, once)' }),
-                h('button', { cls: 'maia-download-btn', id: 'maia-download-btn', attrs: { type: 'button' }, text: 'DOWNLOAD · 42 MB' })
+                h('span', { cls: 'maia-model-status', id: 'maia-model-status', text: 'Maia-2 bundled in extension · no download needed' }),
+                h('button', { cls: 'maia-download-btn', id: 'maia-download-btn', attrs: { type: 'button' }, text: 'LOAD MODEL' })
             ]),
             h('button', { cls: 'vision-toggle', id: 'vision-toggle', attrs: { type: 'button', title: 'Titan Vision: shade the squares your opponent attacks and predict their most likely human move (dashed violet arrow), powered by the active neural profile' } }, [
                 h('span', { cls: 'vision-toggle-icon', text: '◎' }),
@@ -646,7 +646,7 @@
                     infoRow('VERSION', [
                         h('span', { cls: 'info-version-badge' }, [
                             h('span', { cls: 'info-version-dot' }),
-                            'v1.5'
+                            'v1.5.1'
                         ])
                     ])
                 ]),
@@ -1214,12 +1214,12 @@
         });
 
         // Maia-2 model download button (ENGINE tab): one-time
-        // 42 MB download into the offscreen worker's Cache API
+        // bundled model read (maia/models/) in the offscreen worker
         const maiaDownloadBtn = widget.querySelector('#maia-download-btn');
         if (maiaDownloadBtn) maiaDownloadBtn.addEventListener('click', function () {
             if (Eng && Eng.ensureMaiaModel) Eng.ensureMaiaModel();
             syncMaiaStatus();
-            showStatusNotification('MAIA-2: DOWNLOADING MODEL…');
+            showStatusNotification('MAIA-2: LOADING BUNDLED MODEL…');
         });
 
         // stream mode toggle (widget header): minimal overlay

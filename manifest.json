@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Titan Chess",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Chess analysis with local Stockfish engine for chess.com and lichess - all features unlocked",
   "permissions": [
     "storage",
@@ -66,7 +66,8 @@
         "icons/*",
         "engine/*",
         "content/*",
-        "maia/*"
+        "maia/*",
+        "maia/models/*"
       ],
       "matches": [
         "*://chess.com/*",

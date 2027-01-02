@@ -15,7 +15,14 @@
         masruri:    { label: 'MASRURI',       model: 'rapid', bucket: 4,  sharp: 0.7, epsilon: 0.12, topN: 6 },
         witty:      { label: 'WITTY ALIEN',   model: 'blitz', bucket: 2,  sharp: 0.5, epsilon: 0.3, topN: 8 }
     };
+    // models ship bundled next to the shared maia/ folder — zero
+    // download when the app is served with the repo. Remote mirrors
+    // are only a fallback if the app is deployed standalone.
     const MODEL_URL = {
+        rapid: '../maia/models/maia2-rapid.onnx',
+        blitz: '../maia/models/maia2-blitz.onnx'
+    };
+    const MODEL_REMOTE_URL = {
         rapid: 'https://raw.githubusercontent.com/NabilK97/ChessApp/main/public/maia/maia2-rapid.onnx',
         blitz: 'https://dxg7.github.io/maia-chess-models/maia2_blitz.fp16.onnx'
     };
@@ -146,15 +153,30 @@
             if (!m) return;
             if (m.type === 'progress') {
                 const pct = Math.min(100, Math.round(100 * (m.loaded || 0) / (m.total || 1)));
-                setModelStatus('Downloading Maia-2… ' + pct + '%');
+                setModelStatus('Loading Maia-2 (bundled)… ' + pct + '%');
             } else if (m.type === 'ready') {
                 for (const k of Object.keys(MODEL_URL)) {
-                    if (MODEL_URL[k] === m.url) state.readyModels[k] = true;
+                    if (MODEL_URL[k] === m.url || MODEL_REMOTE_URL[k] === m.url) state.readyModels[k] = true;
                 }
                 setModelStatus('Maia-2 ready · ' + profile().label + ' brain active (0% Stockfish)');
                 $('downloadBtn').disabled = true;
                 $('downloadBtn').textContent = 'MAIA-2 READY';
                 maybeOpponentMove(true);
+            } else if (m.type === 'error' && m.url) {
+                // bundled model not reachable in this deployment -> remote mirror, once
+                const key = Object.keys(MODEL_URL).find(k => MODEL_URL[k] === m.url);
+                if (key) {
+                    state._remoteTried = state._remoteTried || {};
+                    if (!state._remoteTried[key]) {
+                        state._remoteTried[key] = true;
+                        setModelStatus('Built-in model not found here — downloading mirror (42 MB, once)…');
+                        $('downloadBtn').textContent = 'DOWNLOADING…';
+                        ensureWorker().postMessage({ type: 'load', url: MODEL_REMOTE_URL[key] });
+                    } else {
+                        state.loadingModels[key] = false;
+                        setModelStatus('Model load failed — check connection and tap LOAD again.');
+                    }
+                }
             } else if (m.type === 'result' || (m.type === 'error' && m.id !== undefined)) {
                 const p = pending.get(m.id);
                 if (p) { pending.delete(m.id); p(m); }
@@ -178,7 +200,7 @@
     function loadModel(key) {
         if (state.readyModels[key] || state.loadingModels[key]) return;
         state.loadingModels[key] = true;
-        setModelStatus('Downloading ' + (key === 'rapid' ? 'rapid' : 'blitz') + ' model (42 MB, once)…');
+        setModelStatus('Loading bundled ' + (key === 'rapid' ? 'rapid' : 'blitz') + ' model from device storage…');
         const wk = ensureWorker();
         wk.postMessage({ type: 'load', url: MODEL_URL[key] });
     }
@@ -473,8 +495,8 @@
             $('downloadBtn').textContent = 'MAIA-2 READY';
         } else {
             $('downloadBtn').disabled = false;
-            $('downloadBtn').textContent = 'DOWNLOAD MAIA-2 · 42 MB';
-            setModelStatus('Switch to ' + profile().label + ' needs its ' + profile().model + ' model (42 MB once).');
+            $('downloadBtn').textContent = 'LOAD MAIA-2 · BUILT-IN';
+            setModelStatus(profile().label + ' uses the bundled ' + profile().model + ' model — tap LOAD MAIA-2.');
         }
         maybeOpponentMove(true);
     });
@@ -527,7 +549,7 @@
                 state.lastEval = res.value;
                 renderBoard();
             } else {
-                setModelStatus('Hint needs the neural model — tap DOWNLOAD MAIA-2 first.');
+                setModelStatus('Hint needs the neural model — tap LOAD MAIA-2 first.');
             }
         });
     });

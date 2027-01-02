@@ -912,14 +912,26 @@
     // because content scripts can't reliably spin up WASM workers
     // under page CSP. this is the thin client: trigger the one-time
     // model download, then ask for the human move distribution.
-    const MAIA_MODEL_URLS = [
-        'https://raw.githubusercontent.com/NabilK97/ChessApp/main/public/maia/maia2-rapid.onnx',
-        'https://dxg7.github.io/maia-chess-models/maia2_blitz.fp16.onnx'
-    ];
+    // Models are BUNDLED in the extension (maia/models/, ~42MB each):
+    // Maia works fully offline, zero download on first use. The
+    // remote URLs remain only as mirrors if a bundled file is absent.
+    function bundledModelUrl(file) {
+        try {
+            if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL) {
+                return chrome.runtime.getURL('maia/models/' + file);
+            }
+        } catch (e) {}
+        return 'maia/models/' + file;
+    }
     const MAIA_MODEL_URL = {
-        rapid: MAIA_MODEL_URLS[0],
-        blitz: MAIA_MODEL_URLS[1]
+        rapid: bundledModelUrl('maia2-rapid.onnx'),
+        blitz: bundledModelUrl('maia2-blitz.onnx')
     };
+    const MAIA_REMOTE_URL = {
+        rapid: 'https://raw.githubusercontent.com/NabilK97/ChessApp/main/public/maia/maia2-rapid.onnx',
+        blitz: 'https://dxg7.github.io/maia-chess-models/maia2_blitz.fp16.onnx'
+    };
+    const MAIA_MODEL_URLS = [MAIA_MODEL_URL.rapid, MAIA_MODEL_URL.blitz];
 
     // --- human-move neural profiles -----------------------------------
     // Four named Maia-2 personalities — 0% Stockfish in picking the
@@ -1006,7 +1018,7 @@
             return Promise.resolve(false);
         }
         if (key === activeProfile().model) setMaiaState('downloading');
-        maiaLoadPromises[key] = chrome.runtime.sendMessage({ type: 'TITAN_MAIA_LOAD', urls: [MAIA_MODEL_URL[key]] })
+        maiaLoadPromises[key] = chrome.runtime.sendMessage({ type: 'TITAN_MAIA_LOAD', urls: [MAIA_MODEL_URL[key], MAIA_REMOTE_URL[key]] })
             .then(res => {
                 const ok = !!(res && res.ok);
                 maiaReadyModels[key] = ok;

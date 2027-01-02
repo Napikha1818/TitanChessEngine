@@ -23,7 +23,7 @@ Titan Chess is a browser extension that overlays move suggestions on chess.com a
 - **Arrow & Highlight Modes** — Visual move suggestions via DOM injection (works on desktop and mobile)
 - **Top 3 Moves** — MultiPV candidate arrows (blue/amber/red) with percentage shares and a live top-moves list in the widget
 - **Chess.com-style Badges (Classification V2)** — `★` Best stars the engine's top move in any position; `!!` Brilliant only for a sound piece sacrifice (minor piece or better, not already won without it); `!` Great for critical only-good-moves; human (Maia) picks graded by expected points lost: `✓` Excellent/Good, `?!` Inaccuracy, `?` Mistake, `??` Blunder
-- **Maia · Human Moves — 4 neural profiles (0% Stockfish picking)** — the suggested move comes purely from the REAL [Maia-2](https://github.com/CSSLab/maia2) neural network (ONNX Runtime Web, locally in an offscreen worker); Stockfish only grades/badges. Pick a personality in the ENGINE tab: **AUGUSHTERA V5** (rapid, follows your ELO slider, master's instinct — model's top choice), **AETERNA V4** (blitz, follows slider, balanced club play), **MASRURI** (rapid, fixed casual bucket, relaxed sampling), **WITTY ALIEN** (blitz, low bucket, high chaos — wonderfully unpredictable). One-time 42 MB download per model export (cached in-browser, progress in widget/popup); a heuristic humanizer covers seamlessly until ready
+- **Maia · Human Moves — 4 neural profiles (0% Stockfish picking)** — the suggested move comes purely from the REAL [Maia-2](https://github.com/CSSLab/maia2) neural network (ONNX Runtime Web, locally in an offscreen worker); Stockfish only grades/badges. Pick a personality in the ENGINE tab: **AUGUSHTERA V5** (rapid, follows your ELO slider, master's instinct — model's top choice), **AETERNA V4** (blitz, follows slider, balanced club play), **MASRURI** (rapid, fixed casual bucket, relaxed sampling), **WITTY ALIEN** (blitz, low bucket, high chaos — wonderfully unpredictable). Both model exports (rapid + blitz, ~42 MB each) are **bundled in `maia/models/`** — zero download, works fully offline; a heuristic humanizer covers the brief load until the session is ready
 - **Live Game Review + real-time accuracy** — every move you (or your opponent) play is graded the instant it lands, using the same chess.com Classification V2 expected-points tiers: a chip (`★`/`!!`/`!`/`✓`/`?!`/`?`/`??`) appears on the destination square, the move is appended to the widget's Live Review list in SAN with its per-move accuracy %, and the header shows your running accuracy (Lichess-style curve on win-% lost). Graded from the analysis snapshot of the position it was played in — zero extra engine searches in the common case
 - **Titan Vision · Predict** — optional overlay intelligence: squares your opponent attacks are shaded red, and the active neural profile's most likely human reply is drawn as a dashed violet arrow while the opponent is thinking
 - **Stream Mode** — one tap (header ◉ button or popup) collapses the widget to a clean slim bar (classification + top move only) and shows a single best-move arrow: a distraction-free overlay for streamers
@@ -53,7 +53,7 @@ Titan Chess is a browser extension that overlays move suggestions on chess.com a
 
 ## Android App (PWA)
 
-`app/` is a standalone web version of the same brain (no build step, no server): open `app/index.html` from any static host, or add it to the Android home screen ("Install app") — it runs fullscreen as a PWA. You play against the four neural profiles (AUGUSHTERA V5, AETERNA V4, MASRURI, WITTY ALIEN) with live human-move grading, evaluation bar, hints, and a clean Stream view. The model downloads once (42 MB, cached by the browser); until then a clearly-labeled demo bot keeps the board playable. To ship a true APK later, wrap this folder with Capacitor or an Android Trusted Web Activity — no code changes needed.
+`app/` is a standalone web version of the same brain (no build step, no server): open `app/index.html` from any static host, or add it to the Android home screen ("Install app") — it runs fullscreen as a PWA. You play against the four neural profiles (AUGUSHTERA V5, AETERNA V4, MASRURI, WITTY ALIEN) with live human-move grading, evaluation bar, hints, and a clean Stream view. The models are bundled (`../maia/models/`, loaded from device storage — no download; remote mirrors exist only if the app is deployed without them); until loaded, a clearly-labeled demo bot keeps the board playable. To ship a true APK later, wrap this folder with Capacitor or an Android Trusted Web Activity — no code changes needed.
 
 ## Project Structure
 
@@ -78,6 +78,7 @@ Titan Chess is a browser extension that overlays move suggestions on chess.com a
 │   ├── ort.wasm.min.js        # ONNX Runtime Web runtime (Microsoft, MIT)
 │   ├── ort-wasm-simd-threaded.wasm # ORT WASM backend (single-threaded, no COOP/COEP needed)
 │   ├── moves.json             # Canonical 1880-move list for the policy head
+│   ├── models/                # Bundled Maia-2 weights (rapid + blitz, works offline)
 │   └── NOTICE.txt             # Model/runtime attribution (Maia-2 MIT, ORT MIT)
 ├── offscreen/
 │   ├── engine-host.html       # Offscreen document: Stockfish + Maia-2 host for strict-CSP pages
@@ -235,7 +236,7 @@ Stockfish WASM in the browser is inherently weaker than desktop Stockfish due to
 - **Widget missing entirely** — the content script may have injected before the page was ready; it retries automatically, but a hard refresh always fixes a stuck tab.
 - **Arrows missing on lichess puzzles** — by design they appear on *your* turn only (like lichess's own hint) and clear while the puzzle opponent replies.
 - **Board unreadable after a site update** — chess.com/lichess periodically change their markup. The widget status pill shows OFFLINE only for engine failures; board-read failures show as a persistent "No suggestion yet". Please report the site + page type (live game / analysis / puzzle) so the adapter in `board.js` can be updated.
-- **Maia mode still shows heuristic suggestions** — the Maia-2 model (42 MB) downloads once into the browser cache when you first enable Maia · Human Moves (widget row under the toggle shows progress) or via `DOWNLOAD MAIA-2` in the popup. On slow connections this can take a minute; until it finishes, the heuristic humanizer is used automatically. If the widget shows "download failed", check your connection and tap download again — Stockfish arrows are unaffected either way.
+- **Maia mode still shows heuristic suggestions** — the Maia-2 models are bundled in `maia/models/` (no download needed, works offline). The first activation loads the session from disk (a few seconds; the widget row under the toggle shows progress) and the heuristic humanizer covers until ready. If loading fails, tap LOAD MODEL again — Stockfish arrows are unaffected either way.
 
 ## Contributing
 

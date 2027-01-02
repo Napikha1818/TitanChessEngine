@@ -100,15 +100,15 @@
         if (maiaStatusEl) {
             maiaStatusEl.textContent =
                 state === 'ready' ? 'Maia-2 ready — human moves by the real neural model'
-                : state === 'downloading' ? 'Downloading Maia-2 (42 MB, one time)…'
-                : state === 'error' ? 'Download failed — tap again to retry'
-                : 'Real neural human-move model · 42 MB one-time download';
+                : state === 'downloading' ? 'Loading Maia-2 bundled model…'
+                : state === 'error' ? 'Load failed — tap again to retry'
+                : 'Built into the extension · works offline, no download';
         }
         if (maiaDownloadBtn) {
             maiaDownloadBtn.textContent =
                 state === 'ready' ? 'MAIA-2 READY'
-                : state === 'downloading' ? 'DOWNLOADING…'
-                : 'DOWNLOAD MAIA-2';
+                : state === 'downloading' ? 'LOADING…'
+                : 'LOAD MAIA-2';
             maiaDownloadBtn.classList.toggle('active', state === 'ready');
             maiaDownloadBtn.disabled = state === 'downloading' || state === 'ready';
         }
@@ -133,6 +133,7 @@
                 send({
                     type: 'TITAN_MAIA_LOAD',
                     urls: [
+                        chrome.runtime.getURL('maia/models/maia2-rapid.onnx'),
                         'https://raw.githubusercontent.com/NabilK97/ChessApp/main/public/maia/maia2-rapid.onnx',
                         'https://dxg7.github.io/maia-chess-models/maia2_blitz.fp16.onnx'
                     ]

@@ -34,15 +34,7 @@ const sessions = {};
 let lastSession = null;
 const CACHE_NAME = 'titan-maia-v1';
 
-async function fetchModel(url) {
-    let cache = null;
-    try {
-        cache = await caches.open(CACHE_NAME);
-        const hit = await cache.match(url);
-        if (hit) return new Uint8Array(await hit.arrayBuffer());
-    } catch (e) { cache = null; }
-    const res = await fetch(url);
-    if (!res.ok || !res.body) throw new Error('Maia model download failed (' + res.status + ')');
+async function readStreamed(res) {
     const total = parseInt(res.headers.get('content-length') || '0', 10) || 42510872;
     const reader = res.body.getReader();
     const chunks = [];
@@ -62,6 +54,29 @@ async function fetchModel(url) {
     const bytes = new Uint8Array(loaded);
     let off = 0;
     for (const c of chunks) { bytes.set(c, off); off += c.length; }
+    return bytes;
+}
+
+async function fetchModel(url) {
+    // bundled models ship INSIDE the extension/web app (maia/models/) —
+    // local reads, no Cache API copy needed and no network at all.
+    // only remote mirror URLs go through the Cache API download path.
+    const bundled = url.startsWith('chrome-extension://') ||
+        url.startsWith('./') || url.startsWith('../') || url.startsWith('/');
+    if (bundled) {
+        const res = await fetch(url);
+        if (!res.ok || !res.body) throw new Error('Bundled Maia model read failed (' + res.status + ')');
+        return readStreamed(res);
+    }
+    let cache = null;
+    try {
+        cache = await caches.open(CACHE_NAME);
+        const hit = await cache.match(url);
+        if (hit) return new Uint8Array(await hit.arrayBuffer());
+    } catch (e) { cache = null; }
+    const res = await fetch(url);
+    if (!res.ok || !res.body) throw new Error('Maia model download failed (' + res.status + ')');
+    const bytes = await readStreamed(res);
     try {
         await cache.put(url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }));
     } catch (e) { /* quota exceeded — HTTP cache will have to do */ }
