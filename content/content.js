@@ -1,5 +1,5 @@
 // ============================================================
-// titan-free :: main entry point
+// titan-chess :: main entry point
 // ============================================================
 //
 // this is the last file loaded (see manifest.json content_scripts
@@ -67,6 +67,62 @@
     const Eng = window.TitanEngine;
     const W = window.TitanWidget;
 
+    // --- live review: diff consecutive FENs into the played UCI -----
+    function pieceMapOf(fen) {
+        const map = {};
+        const rows = String(fen || '').split(' ')[0].split('/');
+        for (let r = 0; r < 8; r++) {
+            const rankIdx = 7 - r;
+            let f = 0;
+            for (const ch of rows[r] || '') {
+                if (ch >= '1' && ch <= '8') f += parseInt(ch, 10);
+                else if (f < 8) { map['abcdefgh'[f] + (rankIdx + 1)] = ch; f++; }
+            }
+        }
+        return map;
+    }
+
+    // the UCI that turns prevFen into newFen, or null when the jump
+    // isn't a single move (takeback, navigation, resync)
+    function inferMoveUci(prevFen, newFen) {
+        if (!prevFen || !newFen) return null;
+        const moverWhite = (prevFen.split(' ')[1] || 'w') === 'w';
+        const A = pieceMapOf(prevFen), Bp = pieceMapOf(newFen);
+        const mine = pc => !!pc && (moverWhite ? (pc >= 'A' && pc <= 'Z') : (pc >= 'a' && pc <= 'z'));
+        const froms = [], tos = [];
+        for (const sq of Object.keys(A)) if (mine(A[sq]) && Bp[sq] !== A[sq]) froms.push(sq);
+        for (const sq of Object.keys(Bp)) if (mine(Bp[sq]) && A[sq] !== Bp[sq]) tos.push(sq);
+        // castling changes two own pieces; the king move identifies it
+        const kingCh = moverWhite ? 'K' : 'k';
+        const kingFrom = froms.find(sq => A[sq] === kingCh);
+        if (kingFrom) {
+            const kingTo = tos.find(sq => Bp[sq] === kingCh);
+            if (kingTo) return kingFrom + kingTo;
+        }
+        if (froms.length !== 1 || tos.length !== 1) return null;
+        const from = froms[0], to = tos[0];
+        let uci = from + to;
+        const moved = A[from];
+        if (moved && moved.toUpperCase() === 'P' &&
+            ((to[1] === '8' && moverWhite) || (to[1] === '1' && !moverWhite))) {
+            uci += (Bp[to] || 'q').toLowerCase();
+        }
+        return uci;
+    }
+
+    // one live-review result -> board chip + widget log row
+    function emitReview(res) {
+        if (!res || !res.badge) return;
+        const playerColor = B.getPlayerColor ? B.getPlayerColor() : null;
+        const mine = !playerColor || (playerColor === 'w') === !!res.moverWhite;
+        if (D.setReviewBadge) D.setReviewBadge(res.dest, res.badge.tier, res.badge.icon);
+        if (W.addReviewEntry) W.addReviewEntry({
+            num: res.num, san: res.san, tier: res.badge.tier, icon: res.badge.icon,
+            moverWhite: res.moverWhite, mine, acc: res.acc, winLoss: res.winLoss
+        });
+    }
+    if (Eng.setReviewHandler) Eng.setReviewHandler(emitReview);
+
     // core polling loop — called every 100ms.
     // reads the board state and decides what to do.
     // wrapped in try/catch so a DOM error doesn't kill the loop.
@@ -75,16 +131,43 @@
             const fen = B.getFen(), rect = B.getBoardRect();
             if (!fen || !rect) return;
 
+            // SPA navigation (lichess puzzle -> next puzzle, game ->
+            // analysis) replaces the board element under us: rebind
+            // the rect observer to the live board so cache
+            // invalidation keeps tracking the right subtree
+            const liveBoard = B.findBoard();
+            if (liveBoard && liveBoard !== T.observedBoard) {
+                if (T.boardObserver) { T.boardObserver.disconnect(); T.boardObserver = null; }
+                T.observedBoard = liveBoard;
+                T.boardCache = null;
+                T.boardObserver = new MutationObserver(() => { T.boardCache = null; });
+                T.boardObserver.observe(liveBoard, { childList: true, subtree: true });
+            }
+
+            // analysis-like pages (lichess /analysis etc.): no
+            // "my turn" concept — always analyze the side to move,
+            // even when the board is flipped to the other color.
+            const analysisCtx = B.isAnalysisContext ? B.isAnalysisContext() : false;
+            const puzzleCtx = B.isPuzzleContext ? B.isPuzzleContext() : false;
+            T.puzzleCtx = puzzleCtx;
+            T.analysisCtx = analysisCtx;
+
             const isStart = fen.includes('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR');
             const wasNotStart = T.previousFen && !T.previousFen.includes('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR');
 
             // new game: starting position appeared after a non-starting position.
             // reset everything and re-attach to the (possibly new) board element.
-            if (isStart && wasNotStart) {
+            if (!analysisCtx && !puzzleCtx && isStart && wasNotStart) {
                 if (T.boardObserver) { T.boardObserver.disconnect(); T.boardObserver = null; }
                 T.boardElement = T.boardCache = T.playerColor = T.myTurnColor = null;
                 T.moveQueue = [];
                 T.pendingArrows = [];
+                T.evalScore = null;
+                T.lastMoveUci = '';
+                T.reviewBadge = null;
+                if (D.clearReviewBadge) D.clearReviewBadge();
+                if (W.clearReview) W.clearReview();
+                if (W.updateEvalDisplay) W.updateEvalDisplay();
                 // reset castling tracking for the new game
                 T.castleWhiteKingMoved = T.castleBlackKingMoved = false;
                 T.castleWhiteRookAMoved = T.castleWhiteRookHMoved = false;
@@ -100,10 +183,24 @@
 
             const turn = fen.split(' ')[1] || 'w';
             T.myTurnColor = B.getPlayerColor();
-            const isMyTurn = (turn === T.myTurnColor);
+            // analysis: always the side to move. puzzles + live games:
+            // only the bottom side's turn (so puzzle-opponent replies
+            // don't flicker their arrow on our board during training)
+            const isMyTurn = analysisCtx || (turn === T.myTurnColor);
 
             // position changed — new move was made
             if (fen !== T.currentFen) {
+                // live review: grade the move that just landed the
+                // instant the new position is read (instant when it
+                // is in the cached analysis lines, otherwise as soon
+                // as the new position's analysis completes)
+                const prevFenForMove = T.currentFen;
+                const playedUci = prevFenForMove ? inferMoveUci(prevFenForMove, fen) : null;
+                if (playedUci) {
+                    T.lastMoveUci = playedUci;
+                    const cls = Eng.classifyPlayedMove ? Eng.classifyPlayedMove(prevFenForMove, playedUci, fen) : null;
+                    if (cls && cls !== 'pending') emitReview(cls);
+                }
                 T.previousFen = T.currentFen;
                 T.currentFen = fen;
                 T.pendingArrows = [];
@@ -115,6 +212,26 @@
                 } else if (T.queueMode) {
                     Eng.preAnalyze(fen);
                 }
+
+                // puzzle hints never survive a move
+                if (T.hintSquare && D.setHintSquare) D.setHintSquare(null);
+            }
+
+            // Titan Vision: while the opponent is thinking, show the
+            // neural model's most likely human reply (dashed arrow)
+            if (T.visionMode && !isMyTurn && !analysisCtx && !puzzleCtx) {
+                if (T._predFen !== fen) {
+                    T._predFen = fen;
+                    const seq = (T._predSeq = (T._predSeq || 0) + 1);
+                    Eng.predictMove(fen).then(pred => {
+                        if (!pred) return;
+                        if (T._predSeq !== seq || T.currentFen !== fen || !T.visionMode) return;
+                        if (D.setPrediction) D.setPrediction(pred);
+                    });
+                }
+            } else if (T.prediction) {
+                T._predFen = null;
+                if (D.setPrediction) D.setPrediction(null);
             }
 
             // opponent's turn — make sure arrows are cleared
@@ -134,7 +251,7 @@
                 Eng.analyze(fen);
             }
         } catch (err) {
-            console.error('[TitanFree] monitor error', err);
+            console.error('[TitanChess] monitor error', err);
         }
     }
 
@@ -151,6 +268,7 @@
         // so we can invalidate the cached bounding rect
         const board = B.findBoard();
         if (board) {
+            T.observedBoard = board;
             T.boardObserver = new MutationObserver(() => { T.boardCache = null; });
             T.boardObserver.observe(board, { childList: true, subtree: true });
         }
@@ -169,25 +287,62 @@
             chrome.storage.local.set({ arrowColor: msg.color });
             if (T.arrows.length) D.draw(true);
         }
+        else if (msg.type === 'SET_EVAL_BAR') {
+            T.evalBarEnabled = !!msg.enabled;
+            chrome.storage.local.set({ evalBarEnabled: T.evalBarEnabled });
+            if (W.syncEvalUi) W.syncEvalUi(T.evalBarEnabled);
+            if (W.updateEvalDisplay) W.updateEvalDisplay();
+            if (D.updateEvalBar) D.updateEvalBar();
+        }
+        else if (msg.type === 'SET_PLAY_STYLE' && msg.style) {
+            Eng.setPlayStyle(msg.style);
+            chrome.storage.local.set({ playStyle: T.playStyle });
+            if (W.updateInfoDisplay) W.updateInfoDisplay();
+        }
+        else if (msg.type === 'SET_STREAM_MODE') {
+            if (W.setStreamEnabled) W.setStreamEnabled(!!msg.enabled);
+        }
         return true; // required for async message handling
     });
 
     // === BOOT ===
     // load saved settings first, then start the engine.
     // engine init is async (fetches WASM, creates blob worker).
-    chrome.storage.local.get(['arrowColor', 'elo', 'arrowMode'], (r) => {
+    chrome.storage.local.get(['arrowColor', 'elo', 'arrowMode', 'playStyle', 'evalBarEnabled', 'multiPvEnabled', 'arrowStyle', 'maiaMode', 'streamMode', 'maiaModelState', 'maiaProfile', 'visionMode'], (r) => {
         if (r.arrowColor) T.arrowColor = r.arrowColor;
         if (r.arrowMode) T.arrowMode = r.arrowMode;
         if (r.elo) T.currentElo = r.elo;
+        if (r.evalBarEnabled !== undefined) T.evalBarEnabled = !!r.evalBarEnabled;
+        if (r.multiPvEnabled !== undefined) T.multiPvEnabled = !!r.multiPvEnabled;
+        if (r.arrowStyle && ['classic', 'center', 'spear', 'rail'].includes(r.arrowStyle)) T.arrowStyle = r.arrowStyle;
+        if (r.playStyle && Eng.PLAY_STYLES && Eng.PLAY_STYLES[r.playStyle]) T.playStyle = r.playStyle;
+        if (r.maiaMode !== undefined) T.maiaMode = !!r.maiaMode;
+        if (r.streamMode !== undefined) T.streamMode = !!r.streamMode;
+        if (r.maiaModelState) T.maiaModelState = r.maiaModelState;
+        if (r.maiaProfile) T.maiaProfile = r.maiaProfile;
+        if (r.visionMode !== undefined) T.visionMode = !!r.visionMode;
         Eng.initEngine();
     });
 
-    // wait for chess.com to finish rendering before we inject.
+    // wait for the host site to finish rendering before we inject.
     // 1 second is enough for most connections; on very slow pages
     // the monitor loop will just return early until the board appears.
+    // the widget retry guards against SPA pages (lichess) where the
+    // first injection attempt can land before <body> is usable or
+    // throw — without it the widget would silently never appear.
+    function ensureWidget() {
+        if (document.getElementById('titan-widget')) return;
+        try {
+            W.createFloatingWidget();
+        } catch (err) {
+            console.error('[TitanChess] widget creation failed', err);
+        }
+    }
+
     setTimeout(() => {
         D.initCanvas();
-        W.createFloatingWidget();
+        ensureWidget();
         setup();
+        setTimeout(ensureWidget, 2500);
     }, 1000);
 })();

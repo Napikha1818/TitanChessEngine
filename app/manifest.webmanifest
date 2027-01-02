@@ -1,0 +1,14 @@
+{
+  "name": "Titan Chess — Human Neural Chess",
+  "short_name": "Titan Chess",
+  "description": "Play against Maia-2 human-move neural profiles (AUGUSHTERA V5, AETERNA V4, MASRURI, WITTY ALIEN) with live move review. 0% Stockfish.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#12151a",
+  "theme_color": "#12151a",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

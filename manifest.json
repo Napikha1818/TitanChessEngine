@@ -1,21 +1,45 @@
 {
   "manifest_version": 3,
-  "name": "Titan Chess FREE",
-  "version": "1.0.0",
-  "description": "Free chess analysis with Stockfish engine - Trial version",
-  "permissions": ["storage", "activeTab"],
-  "host_permissions": ["*://*.chess.com/*"],
+  "name": "Titan Chess",
+  "version": "1.5.1",
+  "description": "Chess analysis with local Stockfish engine for chess.com and lichess - all features unlocked",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "*://chess.com/*",
+    "*://*.chess.com/*",
+    "*://lichess.org/*",
+    "*://*.lichess.org/*",
+    "*://lichess1.org/*",
+    "*://*.lichess1.org/*"
+  ],
   "background": {
     "service_worker": "background/service-worker.js"
   },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
   "content_scripts": [
     {
-      "matches": ["*://*.chess.com/*"],
-      "css": ["content/widget.css"],
+      "matches": [
+        "*://chess.com/*",
+        "*://*.chess.com/*",
+        "*://lichess.org/*",
+        "*://*.lichess.org/*",
+        "*://lichess1.org/*",
+        "*://*.lichess1.org/*"
+      ],
+      "css": [
+        "content/widget.css"
+      ],
       "js": [
         "content/state.js",
         "content/board.js",
         "content/drawing.js",
+        "maia/maia-lib.js",
         "content/engine.js",
         "content/widget.js",
         "content/content.js"
@@ -38,8 +62,21 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["icons/*", "engine/*", "content/*"],
-      "matches": ["*://*.chess.com/*"],
+      "resources": [
+        "icons/*",
+        "engine/*",
+        "content/*",
+        "maia/*",
+        "maia/models/*"
+      ],
+      "matches": [
+        "*://chess.com/*",
+        "*://*.chess.com/*",
+        "*://lichess.org/*",
+        "*://*.lichess.org/*",
+        "*://lichess1.org/*",
+        "*://*.lichess1.org/*"
+      ],
       "use_dynamic_url": true
     }
   ]
